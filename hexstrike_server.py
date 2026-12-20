@@ -96,6 +96,10 @@ install_log_filter("hexstrike", "werkzeug")
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
 
+# Redact every API response, including routes that bypass execute_command()
+_json_dumps = app.json.dumps
+app.json.dumps = lambda obj, **kwargs: _json_dumps(redact(obj), **kwargs)
+
 # API Configuration
 API_PORT = int(os.environ.get('HEXSTRIKE_PORT', 8888))
 API_HOST = os.environ.get('HEXSTRIKE_HOST', '127.0.0.1')
@@ -5303,6 +5307,7 @@ class EnhancedProcessManager:
                 "pid": process.pid,
                 "resource_usage": self.resource_monitor.get_process_usage(process.pid)
             }
+            result = redact(result)
 
             # Cache successful results
             if result["success"] and context.get("cache_result", True):
@@ -5325,6 +5330,7 @@ class EnhancedProcessManager:
                 "execution_time": execution_time,
                 "error": str(e)
             }
+            error_result = redact(error_result)
 
             self.performance_dashboard.record_execution(command, error_result)
             return error_result
@@ -13534,7 +13540,8 @@ class HTTPTestingFramework:
                     'severity': 'high',
                     'description': description,
                     'url': url,
-                    'matches': matches[:5]  # Limit matches
+                    # Bare secret values: label them so that redact() recognizes them
+                    'matches': redact({'secret': matches[:5]})['secret']  # Limit matches
                 })
 
         # Check for SQL injection indicators

@@ -214,10 +214,10 @@ class HexStrikeClient:
             return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
-            return {"error": f"Request failed: {str(e)}", "success": False}
+            return redact({"error": f"Request failed: {str(e)}", "success": False})
         except Exception as e:
             logger.error(f"💥 Unexpected error: {str(e)}")
-            return {"error": f"Unexpected error: {str(e)}", "success": False}
+            return redact({"error": f"Unexpected error: {str(e)}", "success": False})
 
     def safe_post(self, endpoint: str, json_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -239,10 +239,10 @@ class HexStrikeClient:
             return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
-            return {"error": f"Request failed: {str(e)}", "success": False}
+            return redact({"error": f"Request failed: {str(e)}", "success": False})
         except Exception as e:
             logger.error(f"💥 Unexpected error: {str(e)}")
-            return {"error": f"Unexpected error: {str(e)}", "success": False}
+            return redact({"error": f"Unexpected error: {str(e)}", "success": False})
 
     def execute_command(self, command: str, use_cache: bool = True) -> Dict[str, Any]:
         """
