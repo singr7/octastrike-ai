@@ -64,6 +64,7 @@ import mitmproxy
 from mitmproxy import http as mitmhttp
 from mitmproxy.tools.dump import DumpMaster
 from mitmproxy.options import Options as MitmOptions
+from redaction import install_log_filter, redact, get_redactor
 
 # ============================================================================
 # LOGGING CONFIGURATION (MUST BE FIRST)
@@ -89,6 +90,7 @@ except PermissionError:
         ]
     )
 logger = logging.getLogger(__name__)
+install_log_filter("hexstrike", "werkzeug")
 
 # Flask app configuration
 app = Flask(__name__)

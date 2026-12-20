@@ -27,6 +27,7 @@ import time
 from datetime import datetime
 
 from mcp.server.fastmcp import FastMCP
+from redaction import install_log_filter, redact
 
 class HexStrikeColors:
     """Enhanced color palette matching the server's ModernVisualEngine.COLORS"""
@@ -138,6 +139,7 @@ for handler in logging.getLogger().handlers:
     ))
 
 logger = logging.getLogger(__name__)
+install_log_filter("hexstrike-mcp")
 
 # Default configuration
 DEFAULT_HEXSTRIKE_SERVER = "http://127.0.0.1:8888"  # Default HexStrike server URL
