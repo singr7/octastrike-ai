@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-HexStrike AI MCP Client - Enhanced AI Agent Communication Interface
+OctaStrike AI MCP Client - Enhanced AI Agent Communication Interface
+
+Based on HexStrike AI, Copyright (c) 2026 Muhammad Osama (0x4m4), MIT License.
 
 Enhanced with AI-Powered Intelligence & Automation
 🚀 Bug Bounty | CTF | Red Team | Security Research
@@ -13,7 +15,7 @@ RECENT ENHANCEMENTS (v6.0):
 ✅ 100+ security tools with intelligent parameter optimization
 ✅ Advanced logging with colored output and emojis
 
-Architecture: MCP Client for AI agent communication with HexStrike server
+Architecture: MCP Client for AI agent communication with OctaStrike server
 Framework: FastMCP integration for tool orchestration
 """
 
@@ -125,7 +127,7 @@ class ColoredFormatter(logging.Formatter):
 # Setup logging
 logging.basicConfig(
     level=logging.INFO,
-    format="[🔥 HexStrike MCP] %(asctime)s [%(levelname)s] %(message)s",
+    format="[🔥 OctaStrike MCP] %(asctime)s [%(levelname)s] %(message)s",
     handlers=[
         logging.StreamHandler(sys.stderr)
     ]
@@ -134,7 +136,7 @@ logging.basicConfig(
 # Apply colored formatter
 for handler in logging.getLogger().handlers:
     handler.setFormatter(ColoredFormatter(
-        "[🔥 HexStrike MCP] %(asctime)s [%(levelname)s] %(message)s",
+        "[🔥 OctaStrike MCP] %(asctime)s [%(levelname)s] %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S"
     ))
 
@@ -142,19 +144,19 @@ logger = logging.getLogger(__name__)
 install_log_filter("hexstrike-mcp")
 
 # Default configuration
-DEFAULT_HEXSTRIKE_SERVER = "http://127.0.0.1:8888"  # Default HexStrike server URL
+DEFAULT_HEXSTRIKE_SERVER = "http://127.0.0.1:8888"  # Default OctaStrike server URL
 DEFAULT_REQUEST_TIMEOUT = 300  # 5 minutes default timeout for API requests
 MAX_RETRIES = 3  # Maximum number of retries for connection attempts
 
 class HexStrikeClient:
-    """Enhanced client for communicating with the HexStrike AI API Server"""
+    """Enhanced client for communicating with the OctaStrike AI API Server"""
 
     def __init__(self, server_url: str, timeout: int = DEFAULT_REQUEST_TIMEOUT):
         """
-        Initialize the HexStrike AI Client
+        Initialize the OctaStrike AI Client
 
         Args:
-            server_url: URL of the HexStrike AI API Server
+            server_url: URL of the OctaStrike AI API Server
             timeout: Request timeout in seconds
         """
         self.server_url = server_url.rstrip("/")
@@ -165,19 +167,19 @@ class HexStrikeClient:
         connected = False
         for i in range(MAX_RETRIES):
             try:
-                logger.info(f"🔗 Attempting to connect to HexStrike AI API at {server_url} (attempt {i+1}/{MAX_RETRIES})")
+                logger.info(f"🔗 Attempting to connect to OctaStrike AI API at {server_url} (attempt {i+1}/{MAX_RETRIES})")
                 # First try a direct connection test before using the health endpoint
                 try:
                     test_response = self.session.get(f"{self.server_url}/health", timeout=5)
                     test_response.raise_for_status()
                     health_check = test_response.json()
                     connected = True
-                    logger.info(f"🎯 Successfully connected to HexStrike AI API Server at {server_url}")
+                    logger.info(f"🎯 Successfully connected to OctaStrike AI API Server at {server_url}")
                     logger.info(f"🏥 Server health status: {health_check.get('status', 'unknown')}")
                     logger.info(f"📊 Server version: {health_check.get('version', 'unknown')}")
                     break
                 except requests.exceptions.ConnectionError:
-                    logger.warning(f"🔌 Connection refused to {server_url}. Make sure the HexStrike AI server is running.")
+                    logger.warning(f"🔌 Connection refused to {server_url}. Make sure the OctaStrike AI server is running.")
                     time.sleep(2)  # Wait before retrying
                 except Exception as e:
                     logger.warning(f"⚠️  Connection test failed: {str(e)}")
@@ -187,7 +189,7 @@ class HexStrikeClient:
                 time.sleep(2)  # Wait before retrying
 
         if not connected:
-            error_msg = f"Failed to establish connection to HexStrike AI API Server at {server_url} after {MAX_RETRIES} attempts"
+            error_msg = f"Failed to establish connection to OctaStrike AI API Server at {server_url} after {MAX_RETRIES} attempts"
             logger.error(error_msg)
             # We'll continue anyway to allow the MCP server to start, but tools will likely fail
 
@@ -246,7 +248,7 @@ class HexStrikeClient:
 
     def execute_command(self, command: str, use_cache: bool = True) -> Dict[str, Any]:
         """
-        Execute a generic command on the HexStrike server
+        Execute a generic command on the OctaStrike server
 
         Args:
             command: Command to execute
@@ -259,7 +261,7 @@ class HexStrikeClient:
 
     def check_health(self) -> Dict[str, Any]:
         """
-        Check the health of the HexStrike AI API Server
+        Check the health of the OctaStrike AI API Server
 
         Returns:
             Health status information
@@ -276,7 +278,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     Returns:
         Configured FastMCP instance
     """
-    mcp = FastMCP("hexstrike-ai-mcp")
+    mcp = FastMCP("octastrike-ai-mcp")
 
     # ============================================================================
     # CORE NETWORK SCANNING TOOLS
@@ -818,7 +820,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def create_file(filename: str, content: str, binary: bool = False) -> Dict[str, Any]:
         """
-        Create a file with specified content on the HexStrike server.
+        Create a file with specified content on the OctaStrike server.
 
         Args:
             filename: Name of the file to create
@@ -844,7 +846,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def modify_file(filename: str, content: str, append: bool = False) -> Dict[str, Any]:
         """
-        Modify an existing file on the HexStrike server.
+        Modify an existing file on the OctaStrike server.
 
         Args:
             filename: Name of the file to modify
@@ -870,7 +872,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def delete_file(filename: str) -> Dict[str, Any]:
         """
-        Delete a file or directory on the HexStrike server.
+        Delete a file or directory on the OctaStrike server.
 
         Args:
             filename: Name of the file or directory to delete
@@ -892,7 +894,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def list_files(directory: str = ".") -> Dict[str, Any]:
         """
-        List files in a directory on the HexStrike server.
+        List files in a directory on the OctaStrike server.
 
         Args:
             directory: Directory to list (relative to server's base directory)
@@ -946,7 +948,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def install_python_package(package: str, env_name: str = "default") -> Dict[str, Any]:
         """
-        Install a Python package in a virtual environment on the HexStrike server.
+        Install a Python package in a virtual environment on the OctaStrike server.
 
         Args:
             package: Name of the Python package to install
@@ -970,7 +972,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def execute_python_script(script: str, env_name: str = "default", filename: str = "") -> Dict[str, Any]:
         """
-        Execute a Python script in a virtual environment on the HexStrike server.
+        Execute a Python script in a virtual environment on the OctaStrike server.
 
         Args:
             script: Python script content to execute
@@ -3791,12 +3793,12 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def server_health() -> Dict[str, Any]:
         """
-        Check the health status of the HexStrike AI server.
+        Check the health status of the OctaStrike AI server.
 
         Returns:
             Server health information with tool availability and telemetry
         """
-        logger.info(f"🏥 Checking HexStrike AI server health")
+        logger.info(f"🏥 Checking OctaStrike AI server health")
         result = hexstrike_client.check_health()
         if result.get("status") == "healthy":
             logger.info(f"✅ Server is healthy - {result.get('total_tools_available', 0)} tools available")
@@ -3807,7 +3809,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def get_cache_stats() -> Dict[str, Any]:
         """
-        Get cache statistics from the HexStrike AI server.
+        Get cache statistics from the OctaStrike AI server.
 
         Returns:
             Cache performance statistics
@@ -3821,7 +3823,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def clear_cache() -> Dict[str, Any]:
         """
-        Clear the cache on the HexStrike AI server.
+        Clear the cache on the OctaStrike AI server.
 
         Returns:
             Cache clear operation results
@@ -3837,7 +3839,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def get_telemetry() -> Dict[str, Any]:
         """
-        Get system telemetry from the HexStrike AI server.
+        Get system telemetry from the OctaStrike AI server.
 
         Returns:
             System performance and usage telemetry
@@ -3855,7 +3857,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def list_active_processes() -> Dict[str, Any]:
         """
-        List all active processes on the HexStrike AI server.
+        List all active processes on the OctaStrike AI server.
 
         Returns:
             List of active processes with their status and progress
@@ -3970,7 +3972,7 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
     @mcp.tool()
     def execute_command(command: str, use_cache: bool = True) -> Dict[str, Any]:
         """
-        Execute an arbitrary command on the HexStrike AI server with enhanced logging.
+        Execute an arbitrary command on the OctaStrike AI server with enhanced logging.
 
         Args:
             command: The command to execute
@@ -5417,9 +5419,9 @@ def setup_mcp_server(hexstrike_client: HexStrikeClient) -> FastMCP:
 
 def parse_args():
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description="Run the HexStrike AI MCP Client")
+    parser = argparse.ArgumentParser(description="Run the OctaStrike AI MCP Client")
     parser.add_argument("--server", type=str, default=DEFAULT_HEXSTRIKE_SERVER,
-                      help=f"HexStrike AI API server URL (default: {DEFAULT_HEXSTRIKE_SERVER})")
+                      help=f"OctaStrike AI API server URL (default: {DEFAULT_HEXSTRIKE_SERVER})")
     parser.add_argument("--timeout", type=int, default=DEFAULT_REQUEST_TIMEOUT,
                       help=f"Request timeout in seconds (default: {DEFAULT_REQUEST_TIMEOUT})")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
@@ -5435,31 +5437,31 @@ def main():
         logger.debug("🔍 Debug logging enabled")
 
     # MCP compatibility: No banner output to avoid JSON parsing issues
-    logger.info(f"🚀 Starting HexStrike AI MCP Client v6.0")
+    logger.info(f"🚀 Starting OctaStrike AI MCP Client v6.0")
     logger.info(f"🔗 Connecting to: {args.server}")
 
     try:
-        # Initialize the HexStrike AI client
+        # Initialize the OctaStrike AI client
         hexstrike_client = HexStrikeClient(args.server, args.timeout)
 
         # Check server health and log the result
         health = hexstrike_client.check_health()
         if "error" in health:
-            logger.warning(f"⚠️  Unable to connect to HexStrike AI API server at {args.server}: {health['error']}")
+            logger.warning(f"⚠️  Unable to connect to OctaStrike AI API server at {args.server}: {health['error']}")
             logger.warning("🚀 MCP server will start, but tool execution may fail")
         else:
-            logger.info(f"🎯 Successfully connected to HexStrike AI API server at {args.server}")
+            logger.info(f"🎯 Successfully connected to OctaStrike AI API server at {args.server}")
             logger.info(f"🏥 Server health status: {health['status']}")
             logger.info(f"📊 Version: {health.get('version', 'unknown')}")
             if not health.get("all_essential_tools_available", False):
-                logger.warning("⚠️  Not all essential tools are available on the HexStrike server")
+                logger.warning("⚠️  Not all essential tools are available on the OctaStrike server")
                 missing_tools = [tool for tool, available in health.get("tools_status", {}).items() if not available]
                 if missing_tools:
                     logger.warning(f"❌ Missing tools: {', '.join(missing_tools[:5])}{'...' if len(missing_tools) > 5 else ''}")
 
         # Set up and run the MCP server
         mcp = setup_mcp_server(hexstrike_client)
-        logger.info("🚀 Starting HexStrike AI MCP server")
+        logger.info("🚀 Starting OctaStrike AI MCP server")
         logger.info("🤖 Ready to serve AI agents with enhanced cybersecurity capabilities")
         mcp.run()
     except Exception as e:
