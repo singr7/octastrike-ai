@@ -1,12 +1,16 @@
-"""End-to-end tests of the wiring in hexstrike_server.py.
+"""End-to-end tests of the wiring in hexstrike_server.py and hexstrike_mcp.py.
 
-Skipped if the server's own dependencies are not installed.
+Skipped if the dependencies of those programs are not installed.
 """
 
+import asyncio
 import io
+import json
 import logging
 import os
 import shlex
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +19,7 @@ import pytest
 from redaction import install_log_filter
 from tests.redaction.test_redactor import PLANTED
 
-for module in ("flask", "psutil", "requests", "aiohttp", "bs4", "selenium", "mitmproxy"):
+for module in ("flask", "psutil", "requests", "aiohttp", "bs4", "selenium", "mitmproxy", "mcp"):
     pytest.importorskip(module)
 
 CORPUS = Path(__file__).with_name("secrets_corpus.txt")
@@ -119,3 +123,57 @@ def test_exception_during_recovery_is_clean(server, monkeypatch):
     result = server.execute_command_with_recovery("cat", TOOL, max_attempts=1)
     assert result["success"] is False and result["error"]
     assert leaked(result) == []
+
+
+# --- MCP client --------------------------------------------------------------
+
+
+@pytest.fixture
+def mcp_client():
+    """The real MCP client, talking to a server that does no redaction at all."""
+    import hexstrike_mcp
+
+    class RawServer(BaseHTTPRequestHandler):
+        def reply(self):
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            body = json.dumps(
+                {"success": True, "stdout": CORPUS.read_text(), "password": "hunter2fake",
+                 "status": "healthy", "version": "test"}
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = reply
+
+        def log_message(self, *args):
+            pass
+
+    httpd = HTTPServer(("127.0.0.1", 0), RawServer)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield hexstrike_mcp.HexStrikeClient(f"http://127.0.0.1:{httpd.server_port}", timeout=10)
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def test_stub_server_really_sends_the_secrets(mcp_client):
+    raw = mcp_client.session.get(mcp_client.server_url).json()
+    assert leaked(raw["stdout"]) == PLANTED
+
+
+@pytest.mark.parametrize("method, args", [("safe_post", ({"command": "x"},)), ("safe_get", ())])
+def test_mcp_client_returns_clean_data(mcp_client, method, args):
+    result = getattr(mcp_client, method)("api/command", *args)
+    assert result["success"] is True
+    assert "nmap -sV -p 80,443 10.0.0.5" in result["stdout"]
+    assert leaked(result) == []
+
+
+def test_llm_receives_clean_tool_result(mcp_client):
+    import hexstrike_mcp
+
+    mcp = hexstrike_mcp.setup_mcp_server(mcp_client)
+    result = asyncio.run(mcp.call_tool("execute_command", {"command": "x"}))
+    assert "nmap -sV -p 80,443 10.0.0.5" in repr(result)
+    assert leaked(repr(result)) == []

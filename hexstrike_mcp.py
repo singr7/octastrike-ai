@@ -211,7 +211,7 @@ class HexStrikeClient:
             logger.debug(f"📡 GET {url} with params: {params}")
             response = self.session.get(url, params=params, timeout=self.timeout)
             response.raise_for_status()
-            return response.json()
+            return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
             return {"error": f"Request failed: {str(e)}", "success": False}
@@ -236,7 +236,7 @@ class HexStrikeClient:
             logger.debug(f"📡 POST {url} with data: {json_data}")
             response = self.session.post(url, json=json_data, timeout=self.timeout)
             response.raise_for_status()
-            return response.json()
+            return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
             return {"error": f"Request failed: {str(e)}", "success": False}
