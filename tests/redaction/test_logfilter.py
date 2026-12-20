@@ -89,6 +89,22 @@ def test_private_key_logged_line_by_line(log):
     assert "STDOUT: before" in text and "STDOUT: after" in text
 
 
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["- name: DB_PASSWORD", "  value: hunter22"],
+        ['"name": "csrf_token",', '"value": "hunter22"'],
+    ],
+)
+def test_name_and_value_on_separate_lines(log, lines):
+    for line in [*lines, "name: region", "value: us-east-1"]:
+        log.info("📤 STDOUT: %s", line)
+    text = output(log)
+    assert "hunter22" not in text and "hu****" in text
+    assert text.count("STDOUT: ") == 4 and "LINE_BREAK" not in text
+    assert "value: us-east-1" in text
+
+
 def test_private_key_in_one_thread_does_not_hide_others(log):
     log.info(KEY_LINES[0])
     other = threading.Thread(target=log.info, args=("other thread",))

@@ -38,7 +38,7 @@ _BUILTIN_CONFIG: dict[str, Any] = {
             "enabled": True,
             "action": "mask",
             "rules": [
-                {"name": "aws_access_key", "pattern": r"AKIA[0-9A-Z]{16}"},
+                {"name": "aws_access_key", "pattern": r"(?:AKIA|ASIA)[0-9A-Z]{16}"},
                 {
                     "name": "aws_secret_key",
                     "pattern": r"(?i)aws_secret_access_key\s*[=:]\s*[A-Za-z0-9/+=]{40}",
@@ -50,8 +50,8 @@ _BUILTIN_CONFIG: dict[str, Any] = {
                 {"name": "bearer_token", "pattern": r"(?i)bearer\s+[A-Za-z0-9._\-]{20,}"},
                 {
                     "name": "private_key_block",
-                    "pattern": r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"
-                    r"[\s\S]+?-----END[^-]+-----",
+                    "pattern": r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+                    r"(?:[\s\S]+?-----END[^-]+-----|[A-Za-z0-9+/=\s\\:,\-]*)",
                 },
                 {
                     "name": "password_flag",
@@ -99,6 +99,23 @@ _BUILTIN_CONFIG: dict[str, Any] = {
                     "name": "url_password",
                     "pattern": r"""://[^\s/:@]*:([^\s/"\x27]+)@""",
                     "capture_group": 1,
+                },
+                {
+                    "name": "secret_pair",
+                    "pattern": r"""(?ix)
+(?<![\w\-]) (\\{0,7}["\x27]|) (?: name | key ) \1 \s* [:=] \s* (\\{0,7}["\x27]|)
+[\w.\-\[ ]{0,64} (?: password | passwd | passphrase | pwd | secret | token | cookie
+  | credential | authorization | (?:api|access|secret|private)[_\- ]?key ) s? \]? \2 (?![\w\-])
+(?: (?! (?<![\w\-]) \1 (?:name|key) \1 \s* [:=] ) [^<>{}] ){0,200}?
+(?<![\w\-]) \1 value \1 \s* [:=] \s* (?! (?:null|true|false)\b )
+(?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
+( (?<=["\x27]) (?: (?!\3) (?: \\+["\x27]? | [^\\\r\n] ) )+
+  | (?<!["\x27]) [^\s<>]+ )""",
+                    "capture_group": 4,
+                },
+                {
+                    "name": "jwt",
+                    "pattern": r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*",
                 },
             ],
         }
@@ -148,6 +165,9 @@ class RuleSet:
         self.path = path or DEFAULT_RULES_PATH  # the file that was asked for
         self.signature = signature  # file_signature(path) just before loading
         self._errors = errors
+        # Caches for Redactor, kept here so that new rules start with empty ones.
+        self.clean_texts: set[int] = set()  # hashes of text these rules leave as is
+        self.field_rules: dict[str, Rule | None] = {}  # secret field name -> its rule
 
     @classmethod
     def load(cls, path: str | None = None) -> RuleSet:

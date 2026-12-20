@@ -19,6 +19,8 @@ CREDENTIAL_RULES = {
     "secret_field",
     "password_assignment",
     "url_password",
+    "secret_pair",
+    "jwt",
 }
 
 
@@ -109,6 +111,15 @@ def test_builtin_matches_yaml_credentials(tmp_path, monkeypatch):
     from_yaml = [r for r in RuleSet.load().rules if r.group == "credentials"]
     monkeypatch.setattr(ruleset, "DEFAULT_RULES_PATH", tmp_path / "missing.yaml")
     assert RuleSet.load().rules == from_yaml
+
+
+def test_secret_names_agree():
+    """secret_pair repeats the list of names in secret_field."""
+    patterns = {r.name: "".join(r.pattern.split()) for r in RuleSet.load().rules}
+    start, end = "(?:password|passwd", "?key)"
+    lists = [p[p.index(start):p.index(end, p.index(start))]
+             for p in (patterns["secret_field"], patterns["secret_pair"])]
+    assert lists[0] == lists[1]
 
 
 def test_bad_regex_skipped_not_crashed(tmp_path):

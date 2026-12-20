@@ -31,6 +31,11 @@ _STRENGTH = {"tokenize": 0, "mask": 1, "remove": 2}
 
 _MAX_PASSES = 10
 
+# Results pass through several layers. Text at least this long is remembered, by
+# hash, once redacted, so that later layers need not search it again.
+_REMEMBER_LENGTH = 1024
+_CACHE_LIMIT = 4096
+
 Replace = Callable[[str, Rule], str]
 
 
@@ -174,14 +179,22 @@ class Redactor:
 
     def _redact_text(self, text: str) -> RedactionResult:
         ruleset = self.ruleset
+        long = len(text) >= _REMEMBER_LENGTH
+        if long and hash(text) in ruleset.clean_texts:
+            return RedactionResult(text)
 
         def replace(value: str, rule: Rule) -> str:
             return self._replace(value, rule, ruleset.settings)
 
         try:
-            return self.backend.apply(text, ruleset.active_rules(), replace)
+            result = self.backend.apply(text, ruleset.active_rules(), replace)
         except Exception:
             return RedactionResult(ERROR_MARKER, {"error": 1})
+        if long:
+            if len(ruleset.clean_texts) >= _CACHE_LIMIT:
+                ruleset.clean_texts.clear()
+            ruleset.clean_texts.add(hash(result.text))
+        return result
 
     def _replace(self, value: str, rule: Rule, settings: dict[str, Any]) -> str:
         if rule.action == "remove":
@@ -217,12 +230,20 @@ class Redactor:
 
     def _walk_dict(self, obj: dict, keys_too: bool, secret: Rule | None) -> dict:
         echo_raw = not self.ruleset.settings["redact_command_echo"]
+        # {"name": "csrf_token", "value": ...}: the name says the value is secret.
+        pair_rule = None
+        for key, value in obj.items():
+            if isinstance(key, str) and key.lower() in ("name", "key"):
+                pair_rule = pair_rule or self._field_rule(value)
         out: dict = {}
         for key, value in obj.items():
             if echo_raw and key == "command" and isinstance(value, str):
                 new_value = value
             else:
-                new_value = self._walk(value, keys_too, secret or self._field_rule(key))
+                rule = secret or self._field_rule(key)
+                if rule is None and isinstance(key, str) and key.lower() == "value":
+                    rule = pair_rule
+                new_value = self._walk(value, keys_too, rule)
             new_key = base = self._walk(key, keys_too, None) if keys_too else key
             # Two keys can redact to the same text; keep both entries.
             count = 2
@@ -240,9 +261,22 @@ class Redactor:
         """
         if not isinstance(key, str) or not _FIELD_NAME.fullmatch(key):
             return None
+        ruleset = self.ruleset
+        try:
+            return ruleset.field_rules[key]
+        except KeyError:
+            pass
+        rule = self._find_field_rule(key, ruleset)
+        if len(ruleset.field_rules) >= _CACHE_LIMIT:
+            ruleset.field_rules.clear()
+        ruleset.field_rules[key] = rule
+        return rule
+
+    @staticmethod
+    def _find_field_rule(key: str, ruleset: RuleSet) -> Rule | None:
         probe = f'"{key}": "~"'
         value_span = (len(probe) - 2, len(probe) - 1)
-        for rule in self.ruleset.active_rules():
+        for rule in ruleset.active_rules():
             for match in rule._compiled.finditer(probe):
                 if match.span(rule.capture_group or 0) == value_span:
                     return rule

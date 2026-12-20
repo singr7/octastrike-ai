@@ -283,3 +283,31 @@ def test_every_route_responds_through_the_hook(server):
         for node in ast.walk(route):
             if isinstance(node, ast.Return) and id(node) not in inner:
                 assert "jsonify(" in ast.unparse(node), f"{route.name}, line {node.lineno}"
+
+
+# --- red team ----------------------------------------------------------------
+
+
+def test_corpus_through_every_layer(server, log):
+    """Tool -> executor -> cache -> API -> HTTP -> MCP client -> LLM, with logs on."""
+    from werkzeug.serving import make_server
+
+    import hexstrike_mcp
+    from redaction import redact
+
+    httpd = make_server("127.0.0.1", 0, server.app, threaded=True)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        client = hexstrike_mcp.HexStrikeClient(f"http://127.0.0.1:{httpd.server_port}", timeout=20)
+        mcp = hexstrike_mcp.setup_mcp_server(client)
+        seen_by_llm = asyncio.run(mcp.call_tool("execute_command", {"command": TOOL}))
+        result = client.safe_post("api/command", {"command": TOOL})  # from the cache
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    assert "nmap -sV -p 80,443 10.0.0.5" in repr(seen_by_llm) and result["success"] is True
+    for layer in (repr(seen_by_llm), result, dict(server.cache.cache), log.getvalue()):
+        assert len(repr(layer)) > 1000
+        assert leaked(layer) == []
+    assert redact(result) == result

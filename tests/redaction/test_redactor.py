@@ -31,6 +31,9 @@ PLANTED = [
     "Tk9UQVJF",
     "jsonfake",
     "plainfake",
+    "eyJzdWIiOiJmYWtlMyJ9",
+    "ASIAIOSFODNN7EXAMPLE",
+    "pairfake",
 ]
 
 
@@ -100,7 +103,9 @@ VARIANTS = {
         ("url_password", "redis://:hunter22@db", "http://host:8080/a@b"),
         ("email", "a.b+c@example.co.uk", "user@localhost"),
         ("us_ssn", "123-45-6789", "1234-56-789"),
-        ("credit_card", "4111-1111-1111-1111", "port 443 pid 12345"),
+        ("credit_card", "4111-1111-1111-1111", "at 1734700000123 ports 21  22  23  25  53  80"),
+        ("secret_pair", "name: db_token\nvalue: abc12345", "name: region\nvalue: abc12345"),
+        ("jwt", "eyJhbGciOiJI.eyJzdWIiOiJm.c2lnbmF0", "eyJhbGciOiJI.example.com"),
         ("private_ipv4", "192.168.1.20", "8.8.8.8"),
         ("internal_hostname", "db01.corp", "example.com"),
     ],
@@ -263,6 +268,58 @@ def test_secret_fields_in_objects(redactor):
     assert redactor.redact_obj(out) == out
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ('{"name": "csrf_token", "value": "hunter22"}', '{"name": "csrf_token", "value": "hu******"}'),
+        ('{"Key":"Password","Value":"hunter22"}', '{"Key":"Password","Value":"hu******"}'),
+        (r'{\"name\":\"token\",\"value\":\"hunter22\"}', r'{\"name\":\"token\",\"value\":\"hu******\"}'),
+        ('<input name="pin_token" id="a" value="hunter22">', '<input name="pin_token" id="a" value="hu******">'),
+        ('<input name="q" value="shoes"><input name="token">', '<input name="q" value="shoes"><input name="token">'),
+        ("- name: TOKEN\n  valueFrom: x\n- name: A\n  value: b", "- name: TOKEN\n  valueFrom: x\n- name: A\n  value: b"),
+        ('{"name": "token", "value": null}', '{"name": "token", "value": null}'),
+    ],
+)
+def test_name_value_pairs_in_text(redactor, text, expected):
+    assert redactor.redact_text(text).text == expected
+
+
+def test_name_value_pairs_in_objects(redactor):
+    data = [
+        {"value": "hunter22", "name": "csrf_token"},
+        {"Key": "Password", "Value": "hunter22"},
+        {"name": "region", "value": "us-east-1"},
+    ]
+    out = redactor.redact_obj(data)
+    assert [list(d.values()) for d in out] == [
+        ["hu******", "csrf_token"], ["Password", "hu******"], ["region", "us-east-1"]]
+    assert redactor.redact_obj(out) == out
+
+
+@pytest.mark.parametrize("kind", ["RSA ", "", "ENCRYPTED ", "DSA "])
+def test_private_key_kinds_and_cut_off_keys(redactor, kind):
+    whole = f"-----BEGIN {kind}PRIVATE KEY-----\nRkFLRUZB\n-----END {kind}PRIVATE KEY-----"
+    for text in (whole, whole[:-40], json.dumps({"out": whole[:-40], "b": "kept."})):
+        assert "RkFLRUZB" not in redactor.redact_text(text).text
+    assert '"b": "kept."' in redactor.redact_text(json.dumps({"out": whole[:-40], "b": "kept."})).text
+
+
+def test_redacted_text_is_not_searched_again(redactor):
+    class Counting(PyRegexBackend):
+        calls = 0
+
+        def apply(self, *args):
+            self.calls += 1
+            return super().apply(*args)
+
+    redactor.backend = Counting()
+    once = redactor.redact_text(CORPUS).text
+    assert redactor.redact_text(once) == RedactionResult(once, {})
+    assert redactor.backend.calls == 1
+    redactor.redact_text(CORPUS)  # the raw text is never remembered as clean
+    assert redactor.backend.calls == 2
+
+
 def test_custom_field_rule_applies_to_objects(tmp_path):
     rule = {"name": "ticket", "pattern": '"ticket": "([^"]+)"', "capture_group": 1}
     out = make(tmp_path, custom=[rule]).redact_obj({"ticket": "ACME-12345"})
@@ -283,7 +340,7 @@ def test_long_odd_input_is_fast(redactor):
     import time
 
     start = time.perf_counter()
-    for unit in ("\\", '"', '\\"', "a", '"password":"', "-p ", "nmap -p ", "password=", "://a:"):
+    for unit in ("\\", '"', '\\"', "a", '"password":"', "-p ", "nmap -p ", "password=", "://a:", "name=token ", "-----BEGIN PRIVATE KEY-----"):
         redactor.redact_text('"password": "' + unit * 20000)
     assert time.perf_counter() - start < 10
 
@@ -329,7 +386,7 @@ def test_idempotent_on_random_mixtures(tmp_path, variant):
     parts = CORPUS.split() + [
         " ", "\n", '"', "'", "\\", "=", "-p ", "--password=", "nmap ", "4111 1111 ", "-", "*",
         "[REDACTED:EMAIL:deadbeef]", "[REDACTED:X]", "[REDACTED:", "]", "10.0.0.1", "db.corp",
-        '\\"', '"password": "', "'token': '", '"passwords": ["', '"]', "password: ", "PASS=", "x://u:", "@", "{", "}", ", ", '\\\\\\"',
+        '\\"', '"password": "', "'token': '", '"passwords": ["', '"]', "password: ", "PASS=", "x://u:", "@", "name=token ", " value=", '{"name": "', '"value": "', "{", "}", ", ", '\\\\\\"',
     ]
     rng = random.Random(1234)
     for _ in range(1500):
@@ -367,9 +424,13 @@ def test_hot_reload(tmp_path, caplog):
     redactor = Redactor(RuleSet.load(str(path)), TokenVault())
     assert "Globex" in redactor.redact_text("Globex Inc").text
 
+    long_text = "Globex Inc " * 200
+    assert redactor.redact_text(long_text).text == long_text  # remembered as clean
+
     path.write_text(rules_for("Globex"))
     os.utime(path, (1, 1))
     assert "Globex" not in redactor.redact_text("Globex Inc").text
+    assert "Globex" not in redactor.redact_text(long_text).text
 
     # A broken or deleted file leaves the last good rules in force, then recovers.
     path.write_text("{broken")
