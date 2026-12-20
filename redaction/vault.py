@@ -1,3 +1,5 @@
+# Copyright (c) 2026 radpretation.ai. All rights reserved.
+
 """Reversible tokenization, held in memory only.
 
 This is the one place original values are kept. Nothing here may reach a result

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 radpretation.ai. All rights reserved.
+
 """Standalone redaction package shared by hexstrike_server.py and hexstrike_mcp.py.
 
     from redaction import install_log_filter, redact

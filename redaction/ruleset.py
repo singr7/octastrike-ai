@@ -1,3 +1,5 @@
+# Copyright (c) 2026 radpretation.ai. All rights reserved.
+
 """Redaction rules: model, loading and validation.
 
 Error strings produced here are safe to log: they give locations and rule names,
@@ -55,16 +57,17 @@ _BUILTIN_CONFIG: dict[str, Any] = {
                 },
                 {
                     "name": "password_flag",
-                    "pattern": r"""(?ix)
-(?: ^ | [|;&(\x22\x27\x60] | :[ \t] | \bsudo[ \t] | \bbin/ ) [ \t]*
-(?: nmap | masscan | rustscan | naabu ) (?=[ \t])
-(?: (?! --password | \s-p[=\s] ) [^\r\n|;&] ){0,500}
-[ \t]-p[= \t]+
-(?: [TUS]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} )
-(?: , (?: [TUS]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} ) )*
+                    "pattern": r"""(?x)
+[NMRnmr] (?: (?<=^.) | (?<=[|;&(\x22\x27\x60].) | (?<=[|;&:][ \t].) | (?<=\bsudo[ \t].)
+  | (?<=\bbin/.) | (?<=\\[nrt].) )
+(?i: (?<=n)map | (?<=m)asscan | (?<=r)ustscan | (?<=n)aabu ) (?=[ \t])
+(?i: (?! --password | \s-p[=\s] ) [^\r\n|;&] ){0,500}
+[ \t]-[Pp][= \t]+
+(?: [TUStus]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} )
+(?: , (?: [TUStus]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} ) )*
 (?= [\s;|&)\x22\x27\x60] | \Z )
 |
-(?: -p | --password ) [=\s]+
+- (?i: p | -password ) [=\s]+
 (?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
 ( (?<=["\x27]) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
   | (?<!["\x27]) \S+ )""",
@@ -86,9 +89,9 @@ _BUILTIN_CONFIG: dict[str, Any] = {
                 },
                 {
                     "name": "password_assignment",
-                    "pattern": r"""(?ix)
-(?: password | passwd | passphrase | (?<![a-z0-9]) pass
-  | (?<![a-z0-9]) pwd (?! [ \t]* [=:] [ \t]* [/~] ) ) s? \d{0,3}
+                    "pattern": r"""(?x)
+[Pp] (?i: ass(?:word|wd|phrase)
+  | (?: (?<![a-z0-9].) | (?<=\\[nrt].) ) (?: ass | wd (?! [ \t]* [=:] [ \t]* [/~] ) ) ) [Ss]? \d{0,3}
 [ \t]* (?: => | := | [=:] ) [ \t]*
 (?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
 ( (?<=["\x27]) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
@@ -102,20 +105,49 @@ _BUILTIN_CONFIG: dict[str, Any] = {
                 },
                 {
                     "name": "secret_pair",
-                    "pattern": r"""(?ix)
-(?<![\w\-]) (\\{0,7}["\x27]|) (?: name | key ) \1 \s* [:=] \s* (\\{0,7}["\x27]|)
-[\w.\-\[ ]{0,64} (?: password | passwd | passphrase | pwd | secret | token | cookie
+                    "pattern": r"""(?x)
+[NnKk] (?: (?<![\w\-].) | (?<=\\[nrt].) ) (?i: (?<=n)ame | (?<=k)ey ) (\\{0,7}["\x27]|) \s* [:=] \s* (\\{0,7}["\x27]|)
+(?i: [\w.\-\[ ]{0,64} (?: password | passwd | passphrase | pwd | secret | token | cookie
   | credential | authorization | (?:api|access|secret|private)[_\- ]?key ) s? \]? \2 (?![\w\-])
-(?: (?! (?<![\w\-]) \1 (?:name|key) \1 \s* [:=] ) [^<>{}] ){0,200}?
-(?<![\w\-]) \1 value \1 \s* [:=] \s* (?! (?:null|true|false)\b )
+(?: (?! (?: (?<![\w\-]) | (?<=\\[nrt]) ) \1 (?:name|key) \1 \s* [:=] ) [^<>{}] ){0,200}?
+(?: (?<![\w\-]) | (?<=\\[nrt]) ) \1 value \1 \s* [:=] \s* (?! (?:null|true|false)\b )
 (?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
 ( (?<=["\x27]) (?: (?!\3) (?: \\+["\x27]? | [^\\\r\n] ) )+
-  | (?<!["\x27]) [^\s<>]+ )""",
+  | (?<!["\x27]) [^\s<>]+ ) )""",
                     "capture_group": 4,
                 },
                 {
+                    "name": "user_flag",
+                    "pattern": r"""(?x)
+(?: curl\b [^\r\n|;&]{0,500}? \s (?: -[uU] | --user | --proxy-user ) () [=\s]*
+  | - (?<!\S.) (?: u | -user | -proxy-user | -auth ) [=\s]+ )
+(\\{0,7}["\x27])? [^\s:/"\x27]{1,64} : (?! // )
+(?(1) | (?! \d{1,5} (?: [\s/"\x27\\] | $ ) ) )
+( (?(2) (?: (?!\2) (?: \\+["\x27]? | [^\\\r\n] ) )+
+  | (?: (?! \\{0,7}["\x27] (?: [\s,;:}\])] | $ ) ) \S )+ ) )""",
+                    "capture_group": 3,
+                },
+                {
+                    "name": "joined_password_flag",
+                    "pattern": r"""(?x)
+(?: mysql(?:dump|admin|import|show)? | mariadb(?:-dump|-admin)? | sshpass | 7z[ar]? | (?:un)?rar
+  | hydra | medusa | crackmapexec | netexec | nxc ) (?![\w.\-]) [^\r\n|;&]{0,500}?
+\s -p (?=\S) (\\{0,7}["\x27])?
+( (?(1) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
+  | (?: (?! \\{0,7}["\x27] (?: [\s,;:}\])] | $ ) ) \S )+ ) )""",
+                    "capture_group": 2,
+                },
+                {
+                    "name": "smb_user_flag",
+                    "pattern": r"""(?x)
+- (?<!\S.) (?: U | -user ) [=\s]* (\\{0,7}["\x27])? [^\s%:"\x27]{1,64} %
+( (?(1) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
+  | (?: (?! \\{0,7}["\x27] (?: [\s,;:}\])] | $ ) ) \S )+ ) )""",
+                    "capture_group": 2,
+                },
+                {
                     "name": "jwt",
-                    "pattern": r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*",
+                    "pattern": r"eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)+",
                 },
             ],
         }

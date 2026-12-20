@@ -1,3 +1,5 @@
+# Copyright (c) 2026 radpretation.ai. All rights reserved.
+
 """Logging filter that redacts every record it sees."""
 
 from __future__ import annotations

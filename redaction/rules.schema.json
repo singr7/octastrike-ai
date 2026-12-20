@@ -1,4 +1,5 @@
 {
+  "$comment": "Copyright (c) 2026 radpretation.ai. All rights reserved.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "HexStrike redaction rules",
   "type": "object",

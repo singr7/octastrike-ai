@@ -1,3 +1,5 @@
+# Copyright (c) 2026 radpretation.ai. All rights reserved.
+
 """Redaction engine for text and nested objects.
 
 Redaction is idempotent: redacting already redacted data changes nothing.

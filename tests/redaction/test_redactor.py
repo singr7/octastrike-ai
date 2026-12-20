@@ -34,6 +34,7 @@ PLANTED = [
     "eyJzdWIiOiJmYWtlMyJ9",
     "ASIAIOSFODNN7EXAMPLE",
     "pairfake",
+    "flagfake",
 ]
 
 
@@ -101,6 +102,9 @@ VARIANTS = {
         ("secret_field", '{"api_key": "abc12345"}', '{"token_count": "5", "key": "v"}'),
         ("password_assignment", "password: hunter22", "password: "),
         ("url_password", "redis://:hunter22@db", "http://host:8080/a@b"),
+        ("user_flag", "curl -u admin:12345 h", "tool -u host:8080"),
+        ("joined_password_flag", "mysql -phunter22", "mysql -h db"),
+        ("smb_user_flag", "smbclient -U bob%hunter22 //h/s", "smbclient -U bob //h/s"),
         ("email", "a.b+c@example.co.uk", "user@localhost"),
         ("us_ssn", "123-45-6789", "1234-56-789"),
         ("credit_card", "4111-1111-1111-1111", "at 1734700000123 ports 21  22  23  25  53  80"),
@@ -115,6 +119,11 @@ def test_default_rules(tmp_path, rule, positive, negative):
     result = redactor.redact_text(f"x\n{positive}\ny")
     assert result.hits.get(rule) == 1
     assert positive not in result.text
+    # Embedded in JSON, once and twice, line breaks and tabs become \\n and \\t.
+    for text in (f"x\n{positive}\ny", f"x\t{positive}\ty"):
+        escaped = json.dumps(text)
+        for sample in (escaped, json.dumps(escaped)):
+            assert redactor.redact_text(sample).hits.get(rule), sample
     unchanged = f"x\n{negative}\ny"
     assert redactor.redact_text(unchanged) == RedactionResult(unchanged, {})
 
@@ -245,6 +254,32 @@ def test_plain_text_passwords(redactor, text, expected):
     assert redactor.redact_text(text).text == expected
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("curl -s -u admin:hunter22 http://h", "curl -s -u admin:hu****** http://h"),
+        ("curl -uadmin:12345 http://h", "curl -uadmin:***** http://h"),
+        ('curl --user "admin:my secret" http://h', 'curl --user "admin:my*******" http://h'),
+        ('{"command": "curl -u a:hunter22"}', '{"command": "curl -u a:hu******"}'),
+        (r'"curl -u \"a:hunter22\" http://h"', r'"curl -u \"a:hu******\" http://h"'),
+        ("wget --user admin:hunter22 h", "wget --user admin:hu****** h"),
+        ("mysql -u root -phunter22 db", "mysql -u root -phu****** db"),
+        ("mysqldump -p'my secret' db", "mysqldump -p'my*******' db"),
+        ("sshpass -phunter22 ssh h", "sshpass -phu****** ssh h"),
+        ("smbclient -U 'corp/bob%hunter22' //h/s", "smbclient -U 'corp/bob%hu******' //h/s"),
+        # Not passwords
+        ("gobuster dir -u http://10.0.0.5:8080/", "gobuster dir -u http://10.0.0.5:8080/"),
+        ("sqlmap -u host:8080/x?id=%20", "sqlmap -u host:8080/x?id=%20"),
+        ("curl -u admin http://h:8080/", "curl -u admin http://h:8080/"),
+        ("docker run -u 1000:1000 img", "docker run -u 1000:1000 img"),
+        ("mysql -P3306 --protocol=tcp", "mysql -P3306 --protocol=tcp"),
+        ("nmap -p80,443 -Pn mysql.example.com", "nmap -p80,443 -Pn mysql.example.com"),
+    ],
+)
+def test_login_flags(redactor, text, expected):
+    assert redactor.redact_text(text).text == expected
+
+
 def test_secret_fields_in_objects(redactor):
     data = {
         "password": "hunter22",
@@ -340,7 +375,7 @@ def test_long_odd_input_is_fast(redactor):
     import time
 
     start = time.perf_counter()
-    for unit in ("\\", '"', '\\"', "a", '"password":"', "-p ", "nmap -p ", "password=", "://a:", "name=token ", "-----BEGIN PRIVATE KEY-----"):
+    for unit in ("\\", '"', '\\"', "a", '"password":"', "-p ", "nmap -p ", "password=", "://a:", "name=token ", "-----BEGIN PRIVATE KEY-----", "curl -u ", "mysql -p", " -U a%"):
         redactor.redact_text('"password": "' + unit * 20000)
     assert time.perf_counter() - start < 10
 
@@ -386,7 +421,7 @@ def test_idempotent_on_random_mixtures(tmp_path, variant):
     parts = CORPUS.split() + [
         " ", "\n", '"', "'", "\\", "=", "-p ", "--password=", "nmap ", "4111 1111 ", "-", "*",
         "[REDACTED:EMAIL:deadbeef]", "[REDACTED:X]", "[REDACTED:", "]", "10.0.0.1", "db.corp",
-        '\\"', '"password": "', "'token': '", '"passwords": ["', '"]', "password: ", "PASS=", "x://u:", "@", "name=token ", " value=", '{"name": "', '"value": "', "{", "}", ", ", '\\\\\\"',
+        '\\"', '"password": "', "'token': '", '"passwords": ["', '"]', "password: ", "PASS=", "x://u:", "@", "curl -u ", "-u a:", "mysql -p", "-U a%", "name=token ", " value=", '{"name": "', '"value": "', "{", "}", ", ", '\\\\\\"',
     ]
     rng = random.Random(1234)
     for _ in range(1500):

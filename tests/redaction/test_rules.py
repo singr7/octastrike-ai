@@ -21,6 +21,9 @@ CREDENTIAL_RULES = {
     "url_password",
     "secret_pair",
     "jwt",
+    "user_flag",
+    "joined_password_flag",
+    "smb_user_flag",
 }
 
 
