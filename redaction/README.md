@@ -147,5 +147,5 @@ installed.
 
 Copyright (c) 2026 radpretation.ai. All rights reserved.
 
-This covers the `redaction/` module. HexStrike AI itself is under the MIT License; see `LICENSE`
-and `NOTICE` in the repository root.
+This covers the `redaction/` module. The rest of OctaStrike AI is based on HexStrike AI,
+which is under the MIT License; see `LICENSE` and `NOTICE` in the repository root.

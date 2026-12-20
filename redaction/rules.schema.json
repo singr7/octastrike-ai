@@ -1,7 +1,7 @@
 {
   "$comment": "Copyright (c) 2026 radpretation.ai. All rights reserved.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "HexStrike redaction rules",
+  "title": "OctaStrike redaction rules",
   "type": "object",
   "required": ["version", "groups"],
   "additionalProperties": false,

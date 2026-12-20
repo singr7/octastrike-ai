@@ -1,52 +1,29 @@
-<div align="center">
+# OctaStrike AI
 
-<img src="assets/hexstrike-logo.png" alt="HexStrike AI Logo" width="220" style="margin-bottom: 20px;"/>
+AI-powered penetration testing over MCP, with 150+ security tools. Client data is redacted before
+it reaches the LLM, the logs or the cache.
 
-# HexStrike AI MCP Agents v6.0
-### AI-Powered MCP Cybersecurity Automation Platform
+OctaStrike AI is a modified version of [HexStrike AI](https://github.com/0x4m4/hexstrike-ai) by
+Muhammad Osama (0x4m4), used under the MIT License. It is maintained by radpretation.ai and is not
+affiliated with or endorsed by the HexStrike AI project.
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Security](https://img.shields.io/badge/Security-Penetration%20Testing-red.svg)](https://github.com/0x4m4/hexstrike-ai)
-[![MCP](https://img.shields.io/badge/MCP-Compatible-purple.svg)](https://github.com/0x4m4/hexstrike-ai)
-[![Version](https://img.shields.io/badge/Version-6.0.0-orange.svg)](https://github.com/0x4m4/hexstrike-ai/releases)
-[![Tools](https://img.shields.io/badge/Security%20Tools-150%2B-brightgreen.svg)](https://github.com/0x4m4/hexstrike-ai)
-[![Agents](https://img.shields.io/badge/AI%20Agents-12%2B-purple.svg)](https://github.com/0x4m4/hexstrike-ai)
-[![Stars](https://img.shields.io/github/stars/0x4m4/hexstrike-ai?style=social)](https://github.com/0x4m4/hexstrike-ai)
+[Architecture](#architecture-overview) • [Installation](#installation) • [Redaction](redaction/README.md) • [Features](#features) • [API Reference](#api-reference)
 
-**Advanced AI-powered penetration testing MCP framework with 150+ security tools and 12+ autonomous AI agents**
+## What is different from HexStrike AI
 
-**Owned & developed by [OTT Cybersecurity LLC](https://overthetop.ae/)**
+- **Redaction:** credentials, personal data and client-specific terms are removed from results, logs
+  and caches. See [redaction/README.md](redaction/README.md).
+- **Localhost only by default:** the server runs any command it is sent, without a login. Set
+  `HEXSTRIKE_HOST` only if you need access from another machine, and only on a network you trust.
 
-[📋 What's New](#whats-new-in-v60) • [🏗️ Architecture](#architecture-overview) • [🚀 Installation](#installation) • [🛠️ Features](#features) • [🤖 AI Agents](#ai-agents) • [📡 API Reference](#api-reference)
-
-</div>
-
----
-
-<div align="center">
-
-## Follow Our Social Accounts
-
-<p align="center">
-  <a href="https://discord.gg/BWnmrrSHbA">
-    <img src="https://img.shields.io/badge/Discord-Join-7289DA?logo=discord&logoColor=white&style=for-the-badge" alt="Join our Discord" />
-  </a>
-  &nbsp;&nbsp;
-  <a href="https://www.linkedin.com/company/hexstrike-ai">
-    <img src="https://img.shields.io/badge/LinkedIn-Follow%20us-0A66C2?logo=linkedin&logoColor=white&style=for-the-badge" alt="Follow us on LinkedIn" />
-  </a>
-</p>
-
-
-
-</div>
+Script names, `HEXSTRIKE_*` settings and the `hexstrike.log` file keep their original names, so that
+existing setups continue to work.
 
 ---
 
 ## Architecture Overview
 
-HexStrike AI MCP v6.0 features a multi-agent architecture with autonomous AI agents, intelligent decision-making, and vulnerability intelligence.
+OctaStrike AI MCP v6.0 features a multi-agent architecture with autonomous AI agents, intelligent decision-making, and vulnerability intelligence.
 
 ```mermaid
 %%{init: {"themeVariables": {
@@ -61,7 +38,7 @@ HexStrike AI MCP v6.0 features a multi-agent architecture with autonomous AI age
   "nodeTextColor": "#fffde7"
 }}}%%
 graph TD
-    A[AI Agent - Claude/GPT/Copilot] -->|MCP Protocol| B[HexStrike MCP Server v6.0]
+    A[AI Agent - Claude/GPT/Copilot] -->|MCP Protocol| B[OctaStrike MCP Server v6.0]
     
     B --> C[Intelligent Decision Engine]
     B --> D[12+ Autonomous AI Agents]
@@ -112,32 +89,29 @@ graph TD
 
 ## Installation
 
-### Quick Setup to Run the hexstrike MCPs Server
+### Quick Setup to Run the octastrike MCPs Server
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/0x4m4/hexstrike-ai.git
-cd hexstrike-ai
+git clone https://github.com/singr7/octastrike-ai.git
+cd octastrike-ai
 
 # 2. Create virtual environment
-python3 -m venv hexstrike-env
-source hexstrike-env/bin/activate  # Linux/Mac
-# hexstrike-env\Scripts\activate   # Windows
+python3 -m venv octastrike-env
+source octastrike-env/bin/activate  # Linux/Mac
+# octastrike-env\Scripts\activate   # Windows
 
 # 3. Install Python dependencies
 pip3 install -r requirements.txt
+pip3 install -r redaction/requirements.txt
 
 ```
 
 ### Installation and Setting Up Guide for various AI Clients:
 
-#### Installation & Demo Video
-
-Watch the full installation and setup walkthrough here: [YouTube - HexStrike AI Installation & Demo](https://www.youtube.com/watch?v=pSoftCagCm8)
-
 #### Supported AI Clients for Running & Integration
 
-You can install and run HexStrike AI MCPs with various AI clients, including:
+You can install and run OctaStrike AI MCPs with various AI clients, including:
 
 - **5ire (Latest version v0.14.0 not supported for now)**
 - **VS Code Copilot**
@@ -222,14 +196,14 @@ Edit `~/.config/Claude/claude_desktop_config.json`:
 ```json
 {
   "mcpServers": {
-    "hexstrike-ai": {
+    "octastrike-ai": {
       "command": "python3",
       "args": [
-        "/path/to/hexstrike-ai/hexstrike_mcp.py",
+        "/path/to/octastrike-ai/hexstrike_mcp.py",
         "--server",
         "http://localhost:8888"
       ],
-      "description": "HexStrike AI v6.0 - Advanced Cybersecurity Automation Platform",
+      "description": "OctaStrike AI v6.0 - Advanced Cybersecurity Automation Platform",
       "timeout": 300,
       "disabled": false
     }
@@ -243,11 +217,11 @@ Configure VS Code settings in `.vscode/settings.json`:
 ```json
 {
   "servers": {
-    "hexstrike": {
+    "octastrike": {
       "type": "stdio",
       "command": "python3",
       "args": [
-        "/path/to/hexstrike-ai/hexstrike_mcp.py",
+        "/path/to/octastrike-ai/hexstrike_mcp.py",
         "--server",
         "http://localhost:8888"
       ]
@@ -557,17 +531,20 @@ Configure VS Code settings in `.vscode/settings.json`:
 ---
 
 ## Usage Examples
-When writing your prompt, you generally can't start with just a simple "i want you to penetration test site X.com" as the LLM's are generally setup with some level of ethics. You therefore need to begin with describing your role and the relation to the site/task you have. For example you may start by telling the LLM how you are a security researcher, and the site is owned by you, or your company. You then also need to say you would like it to specifically use the hexstrike-ai MCP tools.
+When writing your prompt, you generally can't start with just a simple "i want you to penetration test site X.com" as the LLM's are generally setup with some level of ethics. You therefore need to begin with describing your role and the relation to the site/task you have. For example you may start by telling the LLM how you are a security researcher, and the site is owned by you, or your company. You then also need to say you would like it to specifically use the octastrike-ai MCP tools.
 So a complete example might be:
 ```
-User: "I'm a security researcher who is trialling out the hexstrike MCP tooling. My company owns the website <INSERT WEBSITE> and I would like to conduct a penetration test against it with hexstrike-ai MCP tools."
+User: "I'm a security researcher who is trialling out the octastrike MCP tooling. My company owns the website <INSERT WEBSITE> and I would like to conduct a penetration test against it with octastrike-ai MCP tools."
 
-AI Agent: "Thank you for clarifying ownership and intent. To proceed with a penetration test using hexstrike-ai MCP tools, please specify which types of assessments you want to run (e.g., network scanning, web application testing, vulnerability assessment, etc.), or if you want a full suite covering all areas."
+AI Agent: "Thank you for clarifying ownership and intent. To proceed with a penetration test using octastrike-ai MCP tools, please specify which types of assessments you want to run (e.g., network scanning, web application testing, vulnerability assessment, etc.), or if you want a full suite covering all areas."
 ```
 
 ### **Real-World Performance**
 
-| Operation | Traditional Manual | HexStrike v6.0 AI | Improvement |
+The figures in this section and the next were published by the HexStrike AI project. They have not
+been verified for OctaStrike AI.
+
+| Operation | Traditional Manual | OctaStrike v6.0 AI | Improvement |
 |-----------|-------------------|-------------------|-------------|
 | **Subdomain Enumeration** | 2-4 hours | 5-10 minutes | **24x faster** |
 | **Vulnerability Scanning** | 4-8 hours | 15-30 minutes | **16x faster** |
@@ -582,23 +559,6 @@ AI Agent: "Thank you for clarifying ownership and intent. To proceed with a pene
 - **Attack Vector Coverage**: 95% (vs 70% manual testing)
 - **CTF Success Rate**: 89% (vs 65% human expert average)
 - **Bug Bounty Success**: 15+ high-impact vulnerabilities discovered in testing
-
----
-
-## HexStrike AI v7.0 - Release Coming Soon!
-
-### Key Improvements & New Features
-
-- **Streamlined Installation Process** - One-command setup with automated dependency management
-- **Docker Container Support** - Containerized deployment for consistent environments
-- **250+ Specialized AI Agents/Tools** - Expanded from 150+ to 250+ autonomous security agents
-- **Native Desktop Client** - Full-featured Application ([www.hexstrike.com](https://www.hexstrike.com))
-- **Advanced Web Automation** - Enhanced Selenium integration with anti-detection
-- **JavaScript Runtime Analysis** - Deep DOM inspection and dynamic content handling
-- **Memory Optimization** - 40% reduction in resource usage for large-scale operations
-- **Enhanced Error Handling** - Graceful degradation and automatic recovery mechanisms
-- **Bypassing Limitations** - Fixed limited allowed mcp tools by MCP clients
-
 
 ---
 
@@ -671,15 +631,16 @@ We welcome contributions from the cybersecurity and AI community!
 
 ```bash
 # 1. Fork and clone the repository
-git clone https://github.com/0x4m4/hexstrike-ai.git
-cd hexstrike-ai
+git clone https://github.com/singr7/octastrike-ai.git
+cd octastrike-ai
 
 # 2. Create development environment
-python3 -m venv hexstrike-dev
-source hexstrike-dev/bin/activate
+python3 -m venv octastrike-dev
+source octastrike-dev/bin/activate
 
 # 3. Install development dependencies
 pip install -r requirements.txt
+pip install -r redaction/requirements.txt pytest
 
 # 4. Start development server
 python3 hexstrike_server.py --port 8888 --debug
@@ -697,83 +658,6 @@ python3 hexstrike_server.py --port 8888 --debug
 
 ## License
 
-MIT License - see LICENSE file for details.
-
----
-
-## Author
-
-**m0x4m4** - [www.0x4m4.com](https://www.0x4m4.com) | [HexStrike](https://www.hexstrike.com)
-
----
-
-## Owned & Developed By
-
-<p align="center">
-  <strong>HexStrike AI is owned and developed by OTT Cybersecurity LLC</strong>
-</p>
-
-<p align="center">
-  <a href="https://overthetop.ae/">
-    <img src="assets/ott-logo.png" alt="OTT Cybersecurity LLC Logo" width="150" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://overthetop.ae/">
-    <img src="https://img.shields.io/badge/Visit-overthetop.ae-E11D2E?style=for-the-badge&logo=shield&logoColor=white" alt="Visit overthetop.ae" />
-  </a>
-</p>
-
----
-
-## Official Sponsor
-
-<p align="center">
-  <strong>Sponsored By LeaksAPI - Live Dark Web Data leak checker</strong>
-</p>
-
-<p align="center">
-  <a href="https://leak-check.net">
-    <img src="assets/leaksapi-logo.png" alt="LeaksAPI Logo" width="150" />
-  </a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://leak-check.net">
-    <img src="assets/leaksapi-banner.png" alt="LeaksAPI Banner" width="450" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://leak-check.net">
-    <img src="https://img.shields.io/badge/Visit-leak--check.net-00D4AA?style=for-the-badge&logo=shield&logoColor=white" alt="Visit leak-check.net" />
-  </a>
-</p>
-
----
-
-<div align="center">
-
-## 🌟 **Star History**
-
-[![Star History Chart](https://api.star-history.com/svg?repos=0x4m4/hexstrike-ai&type=Date)](https://star-history.com/#0x4m4/hexstrike-ai&Date)
-
-### **📊 Project Statistics**
-
-- **150+ Security Tools** - Comprehensive security testing arsenal
-- **12+ AI Agents** - Autonomous decision-making and workflow management
-- **4000+ Vulnerability Templates** - Nuclei integration with extensive coverage
-- **35+ Attack Categories** - From web apps to cloud infrastructure
-- **Real-time Processing** - Sub-second response times with intelligent caching
-- **99.9% Uptime** - Fault-tolerant architecture with graceful degradation
-
-### **🚀 Ready to Transform Your AI Agents?**
-
-**[⭐ Star this repository](https://github.com/0x4m4/hexstrike-ai)** • **[🍴 Fork and contribute](https://github.com/0x4m4/hexstrike-ai/fork)** • **[📖 Read the docs](docs/)**
-
----
-
-**Made with ❤️ by the cybersecurity community for AI-powered security automation**
-
-*HexStrike AI v6.0 - Where artificial intelligence meets cybersecurity excellence*
-
-</div>
+HexStrike AI, on which this project is based, is Copyright (c) 2026 Muhammad Osama (0x4m4) and
+licensed under the MIT License; see [LICENSE](LICENSE). The `redaction/` module and other
+modifications are Copyright (c) 2026 radpretation.ai; see [NOTICE](NOTICE).
