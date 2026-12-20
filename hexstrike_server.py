@@ -8656,6 +8656,7 @@ def execute_command(command: str, use_cache: bool = True) -> Dict[str, Any]:
     # Execute command
     executor = EnhancedCommandExecutor(command)
     result = executor.execute()
+    result = redact(result)
 
     # Cache successful results
     if use_cache and result.get("success", False):
@@ -8700,6 +8701,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_applied": len(recovery_history) > 0,
                     "recovery_history": recovery_history
                 }
+                result = redact(result)
                 return result
 
             # Command failed, determine if we should attempt recovery
@@ -8762,6 +8764,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                         "recovery_history": recovery_history,
                         "final_action": "tool_switch_suggested"
                     }
+                    result = redact(result)
                     return result
                 else:
                     logger.warning(f"⚠️  No alternative tool found for {tool_name}")
@@ -8802,6 +8805,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "human_escalation"
                 }
+                result = redact(result)
                 return result
 
             elif recovery_strategy.action == RecoveryAction.GRACEFUL_DEGRADATION:
@@ -8819,6 +8823,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "graceful_degradation"
                 }
+                degraded_result = redact(degraded_result)
                 return degraded_result
 
             elif recovery_strategy.action == RecoveryAction.ABORT_OPERATION:
@@ -8829,6 +8834,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "operation_aborted"
                 }
+                result = redact(result)
                 return result
 
             last_error = exception
@@ -8853,7 +8859,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
 
                 escalation_data = error_handler.escalate_to_human(error_context, "high")
 
-                return {
+                return redact({
                     "success": False,
                     "error": str(e),
                     "human_escalation": escalation_data,
@@ -8863,11 +8869,11 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                         "recovery_history": recovery_history,
                         "final_action": "human_escalation_after_failure"
                     }
-                }
+                })
 
     # All attempts exhausted
     logger.error(f"🚫 All recovery attempts exhausted for {tool_name}")
-    return {
+    return redact({
         "success": False,
         "error": f"All recovery attempts exhausted: {str(last_error)}",
         "recovery_info": {
@@ -8876,7 +8882,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
             "recovery_history": recovery_history,
             "final_action": "all_attempts_exhausted"
         }
-    }
+    })
 
 def _rebuild_command_with_params(tool_name: str, original_command: str, new_params: Dict[str, Any]) -> str:
     """Rebuild command with new parameters"""
