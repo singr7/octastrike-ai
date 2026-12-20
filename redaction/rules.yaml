@@ -1,0 +1,102 @@
+version: 1
+
+settings:
+  default_action: mask          # mask | remove | tokenize
+  mask_char: "*"
+  mask_keep_prefix: 2           # show first N chars (e.g. sk-**** )
+  mask_keep_suffix: 0
+  fail_closed: true             # on error, redact aggressively instead of passing raw
+  tokenize_enabled: false       # master switch for reversible tokenization
+  redact_command_echo: true     # also scrub the echoed command string in results/logs
+
+groups:
+
+  credentials:
+    enabled: true
+    action: mask                # per-group override of default_action
+    rules:
+      - name: aws_access_key
+        pattern: 'AKIA[0-9A-Z]{16}'
+      - name: aws_secret_key
+        pattern: '(?i)aws_secret_access_key\s*[=:]\s*[A-Za-z0-9/+=]{40}'
+      - name: generic_api_key
+        pattern: '(?i)(api[_-]?key|token|secret)\s*[=:]\s*[A-Za-z0-9._\-]{16,}'
+      - name: bearer_token
+        pattern: '(?i)bearer\s+[A-Za-z0-9._\-]{20,}'
+      - name: private_key_block
+        pattern: '-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]+?-----END[^-]+-----'
+      - name: password_flag           # catches `hydra -p Passw0rd`, `-P pass`, `--password=`
+        # Narrowed from the design spec: the first branch consumes a port scanner's
+        # port list (`nmap -p 80,443`) without setting group 1, so it is left alone.
+        # Anything that is not clearly a port list is still redacted.
+        # A quoted value is redacted whole, spaces included. The quotes themselves
+        # must stay: without them a second pass would run on to the next quote.
+        pattern: |-
+          (?ix)
+          (?: ^ | [|;&(\x22\x27\x60] | :[ \t] | \bsudo[ \t] | \bbin/ ) [ \t]*
+          (?: nmap | masscan | rustscan | naabu ) (?=[ \t])
+          (?: (?! --password | \s-p[=\s] ) [^\r\n|;&] ){0,500}
+          [ \t]-p[= \t]+
+          (?: [TUS]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} )
+          (?: , (?: [TUS]: )? (?: \d{1,5}(?:-\d{0,5})? | -\d{0,5} ) )*
+          (?= [\s;|&)\x22\x27\x60] | \Z )
+          |
+          (?: -p | --password ) [=\s]+
+          (?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
+          ( (?<=["\x27]) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
+            | (?<!["\x27]) \S+ )
+        capture_group: 2              # redact only the captured value, keep the flag
+      - name: secret_field            # catches `"api_key": "..."` in JSON and Python output
+        # Added to the design spec. Also decides which fields of result objects are
+        # secret, so a name added here is covered in both places.
+        pattern: |-
+          (?ix)
+          (\\{0,7}["\x27])
+          (?: [\w.\- ]{0,64} (?: password | passwd | passphrase | pwd | secret | token | cookie
+              | credential | authorization | (?:api|access|secret|private)[_\- ]?key ) s?
+            | (?: [\w.\- ]{0,64} [_.\- ] )? pass )
+          \1 \s* : \s*
+          (?: b? (\\{0,7}["\x27]) | \[ | (?= [\d\-] ) )
+          ( (?<=["\x27]) (?: (?!\2) (?: \\+["\x27]? | [^\\\r\n] ) )+
+            | (?<=\[) (?: [^\]] | \] (?! \s* (?: [,}\]\\"\x27] | $ ) ) )+
+            | -?\d[\d.e+\-]* )
+        capture_group: 3              # redact only the value, keep the field name
+      - name: password_assignment     # catches `password: x`, `DB_PASSWORD=x` (added to the spec)
+        # `PWD=/some/path` is the working directory, so it is left alone.
+        pattern: |-
+          (?ix)
+          (?: password | passwd | passphrase | (?<![a-z0-9]) pass
+            | (?<![a-z0-9]) pwd (?! [ \t]* [=:] [ \t]* [/~] ) ) s? \d{0,3}
+          [ \t]* (?: => | := | [=:] ) [ \t]*
+          (?: (\\{0,7}["\x27]) | (?! \\{0,7}["\x27] ) )
+          ( (?<=["\x27]) (?: (?!\1) (?: \\+["\x27]? | [^\\\r\n] ) )+
+            | (?<!["\x27]) (?: (?! \\{0,7}["\x27] (?: [\s,;:}\])] | $ ) ) \S )+ )
+        capture_group: 2
+      - name: url_password            # catches `scheme://user:x@host` (added to the spec)
+        pattern: '://[^\s/:@]*:([^\s/"\x27]+)@'
+        capture_group: 1
+
+  pii:
+    enabled: true
+    action: tokenize                  # reversible so you can still correlate in your own notes
+    rules:
+      - name: email
+        pattern: '[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'
+      - name: us_ssn
+        pattern: '\b\d{3}-\d{2}-\d{4}\b'
+      - name: credit_card
+        pattern: '\b(?:\d[ \-]*?){13,16}\b'
+
+  network:
+    enabled: false                    # off by default — internal IPs are often the point of a scan
+    action: tokenize
+    rules:
+      - name: private_ipv4
+        pattern: '\b(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){1,3}\b'
+      - name: internal_hostname
+        pattern: '\b[a-z0-9\-]+\.(?:internal|corp|local|lan)\b'
+
+  custom:                             # per-engagement: client names, scope hostnames, etc.
+    enabled: true
+    action: mask
+    rules: []                         # fill in on-site, hot-reloads without restart

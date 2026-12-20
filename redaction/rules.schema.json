@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HexStrike redaction rules",
+  "type": "object",
+  "required": ["version", "groups"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "enum": [1]},
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default_action": {"type": "string", "enum": ["mask", "remove", "tokenize"]},
+        "mask_char": {"type": "string", "pattern": "^[^A-Za-z0-9\\s\"'\\\\\\[\\]]$"},
+        "mask_keep_prefix": {"type": "integer", "minimum": 0},
+        "mask_keep_suffix": {"type": "integer", "minimum": 0},
+        "fail_closed": {"type": "boolean"},
+        "tokenize_enabled": {"type": "boolean"},
+        "redact_command_echo": {"type": "boolean"}
+      }
+    },
+    "groups": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"pattern": "^[A-Za-z0-9_\\-]+$"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["rules"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "action": {"type": "string", "enum": ["mask", "remove", "tokenize"]},
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "pattern"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string", "pattern": "^[A-Za-z0-9_\\-]+$"},
+                "pattern": {"type": "string", "minLength": 1},
+                "action": {"type": "string", "enum": ["mask", "remove", "tokenize"]},
+                "capture_group": {"type": "integer", "minimum": 1}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
