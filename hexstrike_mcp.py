@@ -27,6 +27,7 @@ import time
 from datetime import datetime
 
 from mcp.server.fastmcp import FastMCP
+from redaction import install_log_filter, redact
 
 class HexStrikeColors:
     """Enhanced color palette matching the server's ModernVisualEngine.COLORS"""
@@ -138,6 +139,7 @@ for handler in logging.getLogger().handlers:
     ))
 
 logger = logging.getLogger(__name__)
+install_log_filter("hexstrike-mcp")
 
 # Default configuration
 DEFAULT_HEXSTRIKE_SERVER = "http://127.0.0.1:8888"  # Default HexStrike server URL
@@ -209,13 +211,13 @@ class HexStrikeClient:
             logger.debug(f"📡 GET {url} with params: {params}")
             response = self.session.get(url, params=params, timeout=self.timeout)
             response.raise_for_status()
-            return response.json()
+            return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
-            return {"error": f"Request failed: {str(e)}", "success": False}
+            return redact({"error": f"Request failed: {str(e)}", "success": False})
         except Exception as e:
             logger.error(f"💥 Unexpected error: {str(e)}")
-            return {"error": f"Unexpected error: {str(e)}", "success": False}
+            return redact({"error": f"Unexpected error: {str(e)}", "success": False})
 
     def safe_post(self, endpoint: str, json_data: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -234,13 +236,13 @@ class HexStrikeClient:
             logger.debug(f"📡 POST {url} with data: {json_data}")
             response = self.session.post(url, json=json_data, timeout=self.timeout)
             response.raise_for_status()
-            return response.json()
+            return redact(response.json())
         except requests.exceptions.RequestException as e:
             logger.error(f"🚫 Request failed: {str(e)}")
-            return {"error": f"Request failed: {str(e)}", "success": False}
+            return redact({"error": f"Request failed: {str(e)}", "success": False})
         except Exception as e:
             logger.error(f"💥 Unexpected error: {str(e)}")
-            return {"error": f"Unexpected error: {str(e)}", "success": False}
+            return redact({"error": f"Unexpected error: {str(e)}", "success": False})
 
     def execute_command(self, command: str, use_cache: bool = True) -> Dict[str, Any]:
         """

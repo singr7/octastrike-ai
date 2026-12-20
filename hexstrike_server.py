@@ -64,6 +64,7 @@ import mitmproxy
 from mitmproxy import http as mitmhttp
 from mitmproxy.tools.dump import DumpMaster
 from mitmproxy.options import Options as MitmOptions
+from redaction import install_log_filter, redact, get_redactor
 
 # ============================================================================
 # LOGGING CONFIGURATION (MUST BE FIRST)
@@ -89,10 +90,15 @@ except PermissionError:
         ]
     )
 logger = logging.getLogger(__name__)
+install_log_filter("hexstrike", "werkzeug")
 
 # Flask app configuration
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
+
+# Redact every API response, including routes that bypass execute_command()
+_json_dumps = app.json.dumps
+app.json.dumps = lambda obj, **kwargs: _json_dumps(redact(obj), **kwargs)
 
 # API Configuration
 API_PORT = int(os.environ.get('HEXSTRIKE_PORT', 8888))
@@ -5301,6 +5307,7 @@ class EnhancedProcessManager:
                 "pid": process.pid,
                 "resource_usage": self.resource_monitor.get_process_usage(process.pid)
             }
+            result = redact(result)
 
             # Cache successful results
             if result["success"] and context.get("cache_result", True):
@@ -5323,6 +5330,7 @@ class EnhancedProcessManager:
                 "execution_time": execution_time,
                 "error": str(e)
             }
+            error_result = redact(error_result)
 
             self.performance_dashboard.record_execution(command, error_result)
             return error_result
@@ -8654,6 +8662,7 @@ def execute_command(command: str, use_cache: bool = True) -> Dict[str, Any]:
     # Execute command
     executor = EnhancedCommandExecutor(command)
     result = executor.execute()
+    result = redact(result)
 
     # Cache successful results
     if use_cache and result.get("success", False):
@@ -8698,6 +8707,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_applied": len(recovery_history) > 0,
                     "recovery_history": recovery_history
                 }
+                result = redact(result)
                 return result
 
             # Command failed, determine if we should attempt recovery
@@ -8760,6 +8770,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                         "recovery_history": recovery_history,
                         "final_action": "tool_switch_suggested"
                     }
+                    result = redact(result)
                     return result
                 else:
                     logger.warning(f"⚠️  No alternative tool found for {tool_name}")
@@ -8800,6 +8811,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "human_escalation"
                 }
+                result = redact(result)
                 return result
 
             elif recovery_strategy.action == RecoveryAction.GRACEFUL_DEGRADATION:
@@ -8817,6 +8829,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "graceful_degradation"
                 }
+                degraded_result = redact(degraded_result)
                 return degraded_result
 
             elif recovery_strategy.action == RecoveryAction.ABORT_OPERATION:
@@ -8827,6 +8840,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                     "recovery_history": recovery_history,
                     "final_action": "operation_aborted"
                 }
+                result = redact(result)
                 return result
 
             last_error = exception
@@ -8851,7 +8865,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
 
                 escalation_data = error_handler.escalate_to_human(error_context, "high")
 
-                return {
+                return redact({
                     "success": False,
                     "error": str(e),
                     "human_escalation": escalation_data,
@@ -8861,11 +8875,11 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
                         "recovery_history": recovery_history,
                         "final_action": "human_escalation_after_failure"
                     }
-                }
+                })
 
     # All attempts exhausted
     logger.error(f"🚫 All recovery attempts exhausted for {tool_name}")
-    return {
+    return redact({
         "success": False,
         "error": f"All recovery attempts exhausted: {str(last_error)}",
         "recovery_info": {
@@ -8874,7 +8888,7 @@ def execute_command_with_recovery(tool_name: str, command: str, parameters: Dict
             "recovery_history": recovery_history,
             "final_action": "all_attempts_exhausted"
         }
-    }
+    })
 
 def _rebuild_command_with_params(tool_name: str, original_command: str, new_params: Dict[str, Any]) -> str:
     """Rebuild command with new parameters"""
@@ -13526,7 +13540,8 @@ class HTTPTestingFramework:
                     'severity': 'high',
                     'description': description,
                     'url': url,
-                    'matches': matches[:5]  # Limit matches
+                    # Bare secret values: label them so that redact() recognizes them
+                    'matches': redact({'secret': matches[:5]})['secret']  # Limit matches
                 })
 
         # Check for SQL injection indicators
@@ -17286,4 +17301,4 @@ if __name__ == "__main__":
         if line.strip():
             logger.info(line)
 
-    app.run(host="0.0.0.0", port=API_PORT, debug=DEBUG_MODE)
+    app.run(host=API_HOST, port=API_PORT, debug=DEBUG_MODE)
