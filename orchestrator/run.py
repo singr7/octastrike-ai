@@ -93,7 +93,19 @@ def main(argv=None) -> int:
     print("\n" + "=" * 70)
     print(findings)
     print("=" * 70)
-    print(f"\n📝 Report: {report_path}")
+    print(f"\n📝 Report (Markdown): {report_path}")
+
+    # Also emit the print-ready HTML report (executive summary + findings +
+    # Annexure A/B). Never fatal to a run: a rendering hiccup must not lose
+    # the assessment artifacts already written above.
+    try:
+        from .reporting import write_report
+        out = write_report(run_id)
+        print(f"🖨  Report (HTML):     {out['html']}")
+    except Exception as exc:  # noqa: BLE001 - reporting is best-effort
+        print(f"ℹ️  HTML report skipped ({exc}); "
+              f"regenerate later with: python -m orchestrator.report --run {run_id}")
+
     print(f"🧾 Decision log: {config.DECISION_LOG}  (steps taken: {final.get('step_count')})")
     print(f"🛡  Security log: {guard.security_log}")
     return 0
