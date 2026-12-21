@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Virtual environments
+octastrike-env/
+hexstrike-env/
+hexstrike_env/
+venv/
+.venv/
+
+# Server runtime
+hexstrike.log
+
+# Orchestrator runtime artifacts
+orchestrator_state.sqlite
+orchestrator_state.sqlite-*
+orchestrator_decisions.jsonl
+orchestrator_security.jsonl
+orchestrator_report_*.md

@@ -1,0 +1,77 @@
+"""Configuration + provider-agnostic LLM factory for the orchestrator.
+
+Everything is driven by environment variables so the model can be swapped
+(Claude / OpenAI / local) without code changes.
+
+    LLM_PROVIDER   anthropic | openai | ...  (default: anthropic)
+    LLM_MODEL      model id for that provider (default: a sensible per-provider one)
+    ANTHROPIC_API_KEY / OPENAI_API_KEY  as required by the chosen provider
+
+    OCTASTRIKE_SERVER   base URL of the running server (default http://127.0.0.1:8888)
+    OCTASTRIKE_SCOPE    comma-separated allowlist of hostnames tools may target
+                        (default: localhost,127.0.0.1)
+    OCTASTRIKE_MAX_STEPS        default agent step budget (default 12)
+    OCTASTRIKE_REQUIRE_APPROVAL 1/true to pause before every tool call (default 0)
+    OCTASTRIKE_DECISION_LOG     path to the JSONL decision log
+                                (default orchestrator_decisions.jsonl)
+"""
+
+from __future__ import annotations
+
+import os
+
+SERVER_URL: str = os.environ.get("OCTASTRIKE_SERVER", "http://127.0.0.1:8888").rstrip("/")
+
+# Hosts the LLM is allowed to point tools at. Everything else is hard-refused.
+SCOPE: set[str] = {
+    h.strip().lower()
+    for h in os.environ.get("OCTASTRIKE_SCOPE", "localhost,127.0.0.1").split(",")
+    if h.strip()
+}
+
+MAX_STEPS: int = int(os.environ.get("OCTASTRIKE_MAX_STEPS", "12"))
+
+REQUIRE_APPROVAL: bool = os.environ.get("OCTASTRIKE_REQUIRE_APPROVAL", "0").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
+DECISION_LOG: str = os.environ.get("OCTASTRIKE_DECISION_LOG", "orchestrator_decisions.jsonl")
+
+# HTTP timeout (seconds) for a single tool call. Scans can be slow.
+TOOL_TIMEOUT: int = int(os.environ.get("OCTASTRIKE_TOOL_TIMEOUT", "900"))
+
+_DEFAULT_MODELS = {
+    "anthropic": "claude-sonnet-4-5",
+    "openai": "gpt-4o",
+}
+
+
+def get_llm(temperature: float = 0.0):
+    """Return a LangChain chat model for the configured provider.
+
+    Uses langchain's init_chat_model so any supported provider works; the model
+    must support tool calling (bind_tools), which all the defaults do.
+    """
+    provider = os.environ.get("LLM_PROVIDER", "anthropic").lower()
+    model = os.environ.get("LLM_MODEL") or _DEFAULT_MODELS.get(provider)
+    if not model:
+        raise RuntimeError(
+            f"No LLM_MODEL set and no default for provider '{provider}'. "
+            f"Set LLM_MODEL (and the provider's API key)."
+        )
+
+    from langchain.chat_models import init_chat_model
+
+    return init_chat_model(model, model_provider=provider, temperature=temperature)
+
+
+def describe() -> str:
+    """Human-readable summary of the active config (no secrets)."""
+    return (
+        f"provider={os.environ.get('LLM_PROVIDER', 'anthropic')} "
+        f"model={os.environ.get('LLM_MODEL') or _DEFAULT_MODELS.get(os.environ.get('LLM_PROVIDER', 'anthropic'), '?')} "
+        f"server={SERVER_URL} scope={sorted(SCOPE)} "
+        f"max_steps={MAX_STEPS} require_approval={REQUIRE_APPROVAL}"
+    )
