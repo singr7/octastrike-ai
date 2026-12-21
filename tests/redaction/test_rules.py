@@ -11,6 +11,7 @@ from redaction.ruleset import BUILTIN_SOURCE, DEFAULT_RULES_PATH, ENV_RULES_PATH
 
 CREDENTIAL_RULES = {
     "aws_access_key",
+    "github_token",
     "aws_secret_key",
     "generic_api_key",
     "bearer_token",

@@ -22,6 +22,11 @@ groups:
     rules:
       - name: aws_access_key
         pattern: '(?:AKIA|ASIA)[0-9A-Z]{16}'  # ASIA: temporary keys
+      - name: github_token
+        # Provider tokens that carry their own prefix, so they are redacted even
+        # without a `token=`/`key:` flag in front of them:
+        #   ghp_/gho_/ghu_/ghs_/ghr_ (classic + OAuth + app tokens) and github_pat_ (fine-grained).
+        pattern: '(?:gh[porsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{60,})'
       - name: aws_secret_key
         pattern: '(?i)aws_secret_access_key\s*[=:]\s*[A-Za-z0-9/+=]{40}'
       - name: generic_api_key

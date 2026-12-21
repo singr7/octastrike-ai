@@ -42,17 +42,28 @@ DECISION_LOG: str = os.environ.get("OCTASTRIKE_DECISION_LOG", "orchestrator_deci
 # HTTP timeout (seconds) for a single tool call. Scans can be slow.
 TOOL_TIMEOUT: int = int(os.environ.get("OCTASTRIKE_TOOL_TIMEOUT", "900"))
 
+# Output token budget. The langchain-anthropic default is only 1024, which — with
+# a model's thinking on — gets consumed by the reasoning and starves the answer.
+# We don't micromanage thinking (its API differs across model generations, and
+# modern Claude models think *adaptively* by default — effort scales to the task).
+# Instead we just raise this ceiling so thinking + answer comfortably fit.
+MAX_TOKENS: int = int(os.environ.get("OCTASTRIKE_MAX_TOKENS", "16000"))
+
 _DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-4-5",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o",
 }
 
 
-def get_llm(temperature: float = 0.0):
+def get_llm(temperature: Optional[float] = None):
     """Return a LangChain chat model for the configured provider.
 
     Uses langchain's init_chat_model so any supported provider works; the model
     must support tool calling (bind_tools), which all the defaults do.
+
+    We set a generous max_tokens and otherwise leave thinking to the model's
+    default (adaptive on modern Claude). temperature is only passed when
+    explicitly set — newer Claude models reject it.
     """
     provider = os.environ.get("LLM_PROVIDER", "anthropic").lower()
     model = os.environ.get("LLM_MODEL") or _DEFAULT_MODELS.get(provider)
@@ -64,7 +75,11 @@ def get_llm(temperature: float = 0.0):
 
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model(model, model_provider=provider, temperature=temperature)
+    kwargs = {"model_provider": provider, "max_tokens": MAX_TOKENS}
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+
+    return init_chat_model(model, **kwargs)
 
 
 def describe() -> str:
@@ -73,5 +88,6 @@ def describe() -> str:
         f"provider={os.environ.get('LLM_PROVIDER', 'anthropic')} "
         f"model={os.environ.get('LLM_MODEL') or _DEFAULT_MODELS.get(os.environ.get('LLM_PROVIDER', 'anthropic'), '?')} "
         f"server={SERVER_URL} scope={sorted(SCOPE)} "
-        f"max_steps={MAX_STEPS} require_approval={REQUIRE_APPROVAL}"
+        f"max_steps={MAX_STEPS} require_approval={REQUIRE_APPROVAL} "
+        f"max_tokens={MAX_TOKENS} thinking=model-default(adaptive)"
     )

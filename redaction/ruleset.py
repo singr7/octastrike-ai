@@ -42,6 +42,10 @@ _BUILTIN_CONFIG: dict[str, Any] = {
             "rules": [
                 {"name": "aws_access_key", "pattern": r"(?:AKIA|ASIA)[0-9A-Z]{16}"},
                 {
+                    "name": "github_token",
+                    "pattern": r"(?:gh[porsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{60,})",
+                },
+                {
                     "name": "aws_secret_key",
                     "pattern": r"(?i)aws_secret_access_key\s*[=:]\s*[A-Za-z0-9/+=]{40}",
                 },
