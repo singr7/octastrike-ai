@@ -1,0 +1,13 @@
+# OctaStrike LangGraph orchestrator — dependencies
+# Install into the same venv used for the server:
+#   ./octastrike-env/bin/python -m pip install -r orchestrator/requirements.txt
+
+langgraph>=0.2.0,<0.4.0
+langchain>=0.3.0,<0.4.0
+langchain-core>=0.3.0,<0.4.0
+langgraph-checkpoint-sqlite>=1.0.0,<3.0.0
+
+# Provider-agnostic: install the backend(s) you actually use. Both are listed so
+# LLM_PROVIDER can be flipped without editing requirements. Drop one if unwanted.
+langchain-anthropic>=0.2.0,<0.4.0
+langchain-openai>=0.2.0,<0.4.0
