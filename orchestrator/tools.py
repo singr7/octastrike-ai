@@ -1,13 +1,8 @@
 """Curated OctaStrike tool wrappers exposed to the LLM as LangChain tools.
 
-Each wrapper is a thin client over an existing ``/api/tools/<name>`` endpoint on
-hexstrike_server.py. The shared ``_post`` helper mirrors the pattern in
-``hexstrike_mcp.py`` (HexStrikeClient.safe_post): it POSTs JSON and returns
-``redact(resp.json())`` so only redacted data ever reaches the LLM or the logs —
-defense-in-depth on top of the server's own response redaction.
-
-A scope allowlist (config.SCOPE) is enforced before any network call, so the LLM
-cannot point a scanner at an arbitrary host.
+Each wrapper is a thin client over an OctaStrike server endpoint. Responses are
+redacted and an engagement scope is enforced before any call. Internal details
+are intentionally terse.
 """
 
 from __future__ import annotations
