@@ -26,3 +26,5 @@ orchestrator_state.sqlite-*
 orchestrator_decisions.jsonl
 orchestrator_security.jsonl
 orchestrator_report_*.md
+orchestrator_report_*.html
+orchestrator_report_*.pdf

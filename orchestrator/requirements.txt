@@ -11,3 +11,8 @@ langgraph-checkpoint-sqlite>=1.0.0,<3.0.0
 # LLM_PROVIDER can be flipped without editing requirements. Drop one if unwanted.
 langchain-anthropic>=0.2.0,<0.4.0
 langchain-openai>=0.2.0,<0.4.0
+
+# HTML report rendering (pure-python). PDF is optional: if `weasyprint` is
+# installed the report tool also emits a PDF; otherwise use the browser's
+# Print -> Save as PDF on the generated HTML.
+markdown>=3.5,<4.0
