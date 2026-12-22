@@ -11,7 +11,7 @@ import json
 import os
 import tempfile
 import urllib.parse
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 from langchain_core.tools import tool
@@ -119,6 +119,41 @@ def _finish(result: Any, server_hits: Optional[Dict[str, int]]) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Throttling: cap each scanner's request rate so a run cannot exhaust the target.
+# ---------------------------------------------------------------------------
+
+def _throttle_flags(tool_name: str, rate: int) -> List[Tuple[Tuple[str, ...], str]]:
+    """(flag aliases, flag+value to add) per tool, for about `rate` requests/s."""
+    return {
+        "httpx": [(("-rl", "-rate-limit"), f"-rl {rate}")],
+        "katana": [(("-rl", "-rate-limit"), f"-rl {rate}"),
+                   (("-c", "-concurrency"), "-c 5")],
+        "nuclei": [(("-rl", "-rate-limit"), f"-rl {rate}"),
+                   (("-c", "-concurrency"), "-c 10")],
+        "ffuf": [(("-rate",), f"-rate {rate}"),
+                 (("-t",), "-t 10")],
+        # gobuster/dalfox have no rate flag: few workers, each pausing between requests.
+        "gobuster": [(("-t", "--threads"), "-t 5"),
+                     (("--delay",), f"--delay {max(1, 5000 // rate)}ms")],
+        "dalfox": [(("-w", "--worker"), "-w 10"),
+                   (("--delay",), f"--delay {max(1, 10000 // rate)}")],
+    }.get(tool_name, [])
+
+
+def _throttle(tool_name: str, additional_args: str) -> str:
+    """Append rate-limit flags to additional_args, unless the caller set them."""
+    rate = config.RATE_LIMIT
+    if rate <= 0:
+        return additional_args
+    tokens = additional_args.split()
+    added = []
+    for aliases, flag in _throttle_flags(tool_name, rate):
+        if not any(t == a or t.startswith(a + "=") for t in tokens for a in aliases):
+            added.append(flag)
+    return " ".join([additional_args.strip(), *added]).strip()
+
+
+# ---------------------------------------------------------------------------
 # The curated web tool subset. Docstrings are what the LLM reads to choose.
 # ---------------------------------------------------------------------------
 
@@ -134,7 +169,8 @@ def httpx_probe(target: str, tech_detect: bool = True, status_code: bool = True,
     def _payload(tgt: str) -> Dict[str, Any]:
         return {
             "target": tgt, "tech_detect": tech_detect, "status_code": status_code,
-            "title": title, "web_server": web_server, "additional_args": additional_args,
+            "title": title, "web_server": web_server,
+            "additional_args": _throttle("httpx", additional_args),
         }
 
     if not _server_is_local():
@@ -174,11 +210,11 @@ def nmap_scan(target: str, scan_type: str = "-sV", ports: str = "",
 def katana_crawl(url: str, depth: int = 3, js_crawl: bool = True,
                  form_extraction: bool = True, additional_args: str = "") -> Dict[str, Any]:
     """Crawl a web app with katana to enumerate URLs, endpoints and forms
-    (including JavaScript-discovered routes). Use to map attack surface."""
+    (including JavaScript-discovered routes). Use to map attack surface. Request rate is capped automatically; don't add rate flags."""
     return _post("api/tools/katana", {
         "url": url, "depth": depth, "js_crawl": js_crawl,
         "form_extraction": form_extraction, "output_format": "json",
-        "additional_args": additional_args,
+        "additional_args": _throttle("katana", additional_args),
     }, scope_field="url")
 
 
@@ -186,10 +222,10 @@ def katana_crawl(url: str, depth: int = 3, js_crawl: bool = True,
 def gobuster_dir(url: str, wordlist: str = "/usr/share/wordlists/dirb/common.txt",
                  mode: str = "dir", additional_args: str = "") -> Dict[str, Any]:
     """Brute-force directories/files (mode='dir') or DNS/vhosts on a target with
-    gobuster to discover hidden paths."""
+    gobuster to discover hidden paths. Request rate is capped automatically; don't add rate flags."""
     return _post("api/tools/gobuster", {
         "url": url, "mode": mode, "wordlist": wordlist,
-        "additional_args": additional_args,
+        "additional_args": _throttle("gobuster", additional_args),
     }, scope_field="url")
 
 
@@ -198,10 +234,10 @@ def ffuf_fuzz(url: str, wordlist: str = "/usr/share/wordlists/dirb/common.txt",
               mode: str = "directory", match_codes: str = "200,204,301,302,307,401,403",
               additional_args: str = "") -> Dict[str, Any]:
     """Fuzz with ffuf. mode: 'directory' (FUZZ in path), 'vhost', 'parameter'.
-    Faster/more flexible alternative to gobuster for content discovery."""
+    Faster/more flexible alternative to gobuster for content discovery. Request rate is capped automatically; don't add rate flags."""
     return _post("api/tools/ffuf", {
         "url": url, "wordlist": wordlist, "mode": mode,
-        "match_codes": match_codes, "additional_args": additional_args,
+        "match_codes": match_codes, "additional_args": _throttle("ffuf", additional_args),
     }, scope_field="url")
 
 
@@ -210,10 +246,10 @@ def nuclei_scan(target: str, severity: str = "critical,high,medium", tags: str =
                 template: str = "", additional_args: str = "") -> Dict[str, Any]:
     """Run nuclei's templated vulnerability checks against a URL. Narrow with
     severity (e.g. 'critical,high') or tags (e.g. 'cve,exposure,xss'). The main
-    broad vulnerability scanner — run after you know the target is live."""
+    broad vulnerability scanner — run after you know the target is live. Request rate is capped automatically; don't add rate flags."""
     return _post("api/tools/nuclei", {
         "target": target, "severity": severity, "tags": tags,
-        "template": template, "additional_args": additional_args,
+        "template": template, "additional_args": _throttle("nuclei", additional_args),
     })
 
 
@@ -239,11 +275,11 @@ def dalfox_xss(url: str, blind: bool = False, mining_dom: bool = True,
                mining_dict: bool = True, custom_payload: str = "",
                additional_args: str = "") -> Dict[str, Any]:
     """Test a URL for XSS with dalfox (DOM mining + parameter analysis). Use when
-    you have found reflected parameters or input fields."""
+    you have found reflected parameters or input fields. Request rate is capped automatically; don't add rate flags."""
     return _post("api/tools/dalfox", {
         "url": url, "blind": blind, "mining_dom": mining_dom,
         "mining_dict": mining_dict, "custom_payload": custom_payload,
-        "additional_args": additional_args,
+        "additional_args": _throttle("dalfox", additional_args),
     }, scope_field="url")
 
 

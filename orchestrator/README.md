@@ -43,6 +43,7 @@ modify the server, the MCP shim, or the `redaction/` package.
 | `OCTASTRIKE_MAX_STEPS` | `12` | Agent step budget |
 | `OCTASTRIKE_REQUIRE_APPROVAL` | `0` | `1` = pause before each tool call |
 | `OCTASTRIKE_DECISION_LOG` | `orchestrator_decisions.jsonl` | Decision log path |
+| `OCTASTRIKE_RATE_LIMIT` | `50` | Approx. requests/s per scanner (httpx, katana, nuclei, ffuf, gobuster, dalfox); `0` = no throttling. Flags the LLM sets itself take precedence |
 
 ## Run
 

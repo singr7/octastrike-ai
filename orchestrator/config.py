@@ -42,6 +42,11 @@ DECISION_LOG: str = os.environ.get("OCTASTRIKE_DECISION_LOG", "orchestrator_deci
 # HTTP timeout (seconds) for a single tool call. Scans can be slow.
 TOOL_TIMEOUT: int = int(os.environ.get("OCTASTRIKE_TOOL_TIMEOUT", "900"))
 
+# Approximate requests/second each scanner may send to the target. Scanners run at
+# full speed by default (nuclei 150 req/s, ffuf 40 threads, dalfox 100 workers),
+# which can exhaust a small target such as Juice Shop. 0 disables throttling.
+RATE_LIMIT: int = int(os.environ.get("OCTASTRIKE_RATE_LIMIT", "50"))
+
 # Output token budget. The langchain-anthropic default is only 1024, which — with
 # a model's thinking on — gets consumed by the reasoning and starves the answer.
 # We don't micromanage thinking (its API differs across model generations, and
