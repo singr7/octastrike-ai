@@ -4,6 +4,7 @@ Assembles the three artifacts a run already produces — the LLM's Markdown repo
 the decision log, and the security-event log — into one self-contained HTML file:
 
     cover + Run Overview  ->  Executive Summary / detailed findings
+                          ->  Data Redaction (what was masked, by rule)
                           ->  Annexure A: LLM Decision Log
                           ->  Annexure B: Security Events
 
@@ -29,6 +30,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import markdown as _md
+
+from redaction import get_redactor
 
 from . import config
 
@@ -88,12 +91,45 @@ def _fmt_args(args: Optional[Dict[str, Any]]) -> str:
     ) or "<span class='muted'>—</span>"
 
 
-def _badge(ok: Any) -> str:
-    if ok is True:
-        return "<span class='badge ok'>success</span>"
-    if ok is False:
-        return "<span class='badge fail'>failed</span>"
-    return "<span class='badge na'>—</span>"
+def _status(d: Dict[str, Any]) -> str:
+    """What happened when the tool ran (not whether the decision was right).
+
+    "completed" means the tool process ran and exited cleanly; it says nothing
+    about whether a vulnerability was found or the target was reachable.
+    """
+    if d.get("node") != "act":
+        return "<span class='muted'>n/a</span>"
+    rd = d.get("result_digest") or {}
+    flags = d.get("security_flags") or []
+    rc = rd.get("return_code") if isinstance(rd, dict) else None
+    exit_note = f"<div class='muted small'>exit code {_esc(rc)}</div>" if rc is not None else ""
+    if "blocked_tool_args" in flags:
+        return "<span class='badge fail'>blocked: unsafe args</span>"
+    if isinstance(rd, dict) and rd.get("out_of_scope"):
+        return "<span class='badge fail'>blocked: out of scope</span>"
+    if d.get("success") is True:
+        return f"<span class='badge ok'>completed</span>{exit_note}"
+    if d.get("success") is False:
+        return f"<span class='badge fail'>tool error</span>{exit_note}"
+    return "<span class='badge na'>unknown</span>"
+
+
+def _step_redactions(d: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    rd = d.get("result_digest")
+    if not isinstance(rd, dict):
+        return None
+    reds = rd.get("redactions")
+    return reds if isinstance(reds, list) else None
+
+
+def _redacted_cell(d: Dict[str, Any]) -> str:
+    reds = _step_redactions(d)
+    if reds is None:
+        return "<span class='muted'>—</span>"
+    total = sum(int(r.get("count") or 0) for r in reds if isinstance(r, dict))
+    if not total:
+        return "<span class='muted'>0</span>"
+    return f"<span class='badge warn'>{total}</span>"
 
 
 def _flags(flags: Any) -> str:
@@ -105,13 +141,17 @@ def _flags(flags: Any) -> str:
 def _overview(run_id: str, decisions: List[Dict], security: List[Dict],
               meta: Dict[str, Any]) -> str:
     acts = [d for d in decisions if d.get("node") == "act"]
-    ok = sum(1 for d in acts if d.get("success") is True)
-    failed = sum(1 for d in acts if d.get("success") is False)
+    blocked = [d for d in acts if "blocked" in _status(d)]
+    ran = [d for d in acts if d not in blocked]
+    ok = sum(1 for d in ran if d.get("success") is True)
+    failed = sum(1 for d in ran if d.get("success") is False)
+    totals, _, tracked = _redaction_totals(decisions)
+    redacted = sum(totals.values()) if tracked else "not recorded"
     cells = [
         ("Target", meta.get("target", "—")),
-        ("Objective", meta.get("objective", "—")),
-        ("Tools executed", len(acts)),
-        ("Succeeded / Failed", f"{ok} / {failed}"),
+        ("Tool runs", len(acts)),
+        ("Completed / Errors / Blocked", f"{ok} / {failed} / {len(blocked)}"),
+        ("Values redacted", redacted),
         ("Security events", len(security)),
         ("Decisions logged", len(decisions)),
     ]
@@ -136,14 +176,122 @@ def _decision_rows(decisions: List[Dict]) -> str:
             f"<td>{_esc(d.get('node'))}</td>"
             f"<td>{_esc(d.get('tool_selected') or '—')}</td>"
             f"<td>{_fmt_args(d.get('tool_args'))}</td>"
-            f"<td>{_badge(d.get('success'))}</td>"
+            f"<td>{_status(d)}</td>"
+            f"<td class='num'>{_redacted_cell(d)}</td>"
             f"<td>{_flags(d.get('security_flags'))}</td>"
             f"<td class='rationale'>{_esc(d.get('llm_rationale') or '')}{preview}</td>"
             "</tr>"
         )
     if not out:
-        out.append("<tr><td colspan='7' class='muted'>No decisions recorded.</td></tr>")
+        out.append("<tr><td colspan='8' class='muted'>No decisions recorded.</td></tr>")
     return "\n".join(out)
+
+
+def _redaction_totals(decisions: List[Dict]):
+    """Per-rule totals across the run, the steps each rule fired in, and whether
+    any step recorded redaction counts at all (older runs did not)."""
+    totals: Dict[str, int] = {}
+    steps: Dict[str, List[Any]] = {}
+    tracked = False
+    for d in decisions:
+        reds = _step_redactions(d)
+        if reds is None:
+            continue
+        tracked = True
+        for r in reds:
+            if not isinstance(r, dict):
+                continue
+            name, n = str(r.get("rule")), int(r.get("count") or 0)
+            if n <= 0:
+                continue
+            totals[name] = totals.get(name, 0) + n
+            label = f"{d.get('step')} ({d.get('tool_selected') or d.get('node')})"
+            if label not in steps.setdefault(name, []):
+                steps[name].append(label)
+    return totals, steps, tracked
+
+
+def _rule_info() -> Dict[str, Any]:
+    try:
+        rs = get_redactor().ruleset
+        rules = {r.name: r for r in rs.active_rules()}
+        return {"rules": rules, "count": len(rules),
+                "groups": sorted({r.group for r in rules.values()}),
+                "default_action": rs.settings.get("default_action"),
+                "tokenize": rs.settings.get("tokenize_enabled"),
+                "degraded": getattr(rs, "degraded", False)}
+    except Exception:  # report must still render
+        return {"rules": {}, "count": None, "groups": [], "default_action": None,
+                "tokenize": None, "degraded": None}
+
+
+_ACTION_TEXT = {"mask": "masked", "remove": "removed", "tokenize": "tokenized"}
+
+
+def _redaction_section(decisions: List[Dict]) -> str:
+    totals, steps, tracked = _redaction_totals(decisions)
+    info = _rule_info()
+    unreported = [d for d in decisions
+                  if isinstance(d.get("result_digest"), dict)
+                  and d["result_digest"].get("redactions_reported") is False]
+
+    if info["count"] is not None:
+        policy = (f"{info['count']} active rules in {len(info['groups'])} categories "
+                  f"({_esc(', '.join(info['groups']))}); default action: "
+                  f"<strong>{_esc(info['default_action'])}</strong>; reversible "
+                  f"tokenization: {'on' if info['tokenize'] else 'off'}.")
+        if info["degraded"]:
+            policy += (" <span class='badge fail'>rules file unusable — fallback rules "
+                       "were active</span>")
+    else:
+        policy = "<span class='muted'>Ruleset could not be loaded on this host.</span>"
+
+    intro = (
+        "<p>Every tool result was passed through the OctaStrike redaction engine on the "
+        "server <em>before</em> it was stored, logged or shown to the LLM, and again in "
+        "the orchestrator. Secrets and personal data matching a rule were replaced; the "
+        "original values never left the server. Only counts and rule names are recorded "
+        "here.</p>"
+        f"<p class='muted'>Policy (orchestrator host): {policy}</p>"
+    )
+
+    if not tracked:
+        body = ("<p class='muted'>Redaction counts were not recorded for this run (it "
+                "predates redaction reporting). Redaction was still applied.</p>")
+    elif not totals:
+        body = ("<p><span class='badge ok'>No sensitive values detected</span> "
+                "No tool output in this run matched a redaction rule.</p>")
+    else:
+        rows = []
+        for name, n in sorted(totals.items(), key=lambda kv: (-kv[1], kv[0])):
+            rule = info["rules"].get(name)
+            group = rule.group if rule else ("engine" if name == "error" else "—")
+            if rule:
+                eff = "mask" if rule.action == "tokenize" and not info["tokenize"] else rule.action
+                action = _ACTION_TEXT.get(eff, eff)
+            else:
+                action = "withheld (redaction error)" if name == "error" else "—"
+            rows.append(
+                "<tr>"
+                f"<td><code>{_esc(name)}</code></td><td>{_esc(group)}</td>"
+                f"<td>{_esc(action)}</td><td class='num'>{n}</td>"
+                f"<td>{_esc(', '.join(map(str, steps.get(name, []))))}</td>"
+                "</tr>"
+            )
+        body = (
+            f"<p><strong>{sum(totals.values())}</strong> value(s) redacted across "
+            f"{len(totals)} rule(s).</p>"
+            "<table><thead><tr><th>Rule</th><th>Category</th><th>Action</th>"
+            "<th>Count</th><th>Steps (tool)</th></tr></thead>"
+            f"<tbody>{''.join(rows)}</tbody></table>"
+        )
+    if unreported:
+        body += (f"<p class='muted'>{len(unreported)} step(s) came from a server version "
+                 "that does not report its redaction counts; their server-side "
+                 "redactions are not included above.</p>")
+    body += ("<p class='muted small'>Results served from the server's cache were "
+             "redacted when first produced and count zero here.</p>")
+    return intro + body
 
 
 def _security_rows(security: List[Dict]) -> str:
@@ -198,6 +346,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
 .badge.warn{color:var(--warn);background:var(--warnbg);margin:1px}
 .badge.na{color:var(--muted);background:#f3f4f6}
 .muted{color:var(--muted)}
+.small{font-size:11px}
 .toc{background:#fafafa;border:1px solid var(--line);border-radius:6px;padding:12px 18px;margin:18px 0}
 .toc a{color:var(--accent);text-decoration:none;margin-right:16px;font-size:13px}
 .report-body table{font-size:13px}
@@ -249,6 +398,7 @@ def render_html(run_id: str) -> str:
   <nav class="toc">
     <a href="#overview">Run Overview</a>
     <a href="#report">Assessment &amp; Findings</a>
+    <a href="#redaction">Data Redaction</a>
     <a href="#annex-a">Annexure A · Decisions</a>
     <a href="#annex-b">Annexure B · Security</a>
   </nav>
@@ -264,13 +414,25 @@ def render_html(run_id: str) -> str:
     {report_html}
   </section>
 
+  <section id="redaction">
+    <h2>Data Redaction</h2>
+    {_redaction_section(decisions)}
+  </section>
+
   <section id="annex-a" class="annexure">
     <h2>Annexure A — LLM Decision Log</h2>
     <p class="muted">Every step the model took, in order, with its stated rationale and the
     (redacted) tool result. This is the full audit trail of the autonomous run.</p>
+    <p class="muted small"><strong>Tool execution</strong> describes the tool run, not
+    the decision: <em>completed</em> = the tool ran and exited cleanly (it may still
+    report the target unreachable or find nothing — see the preview); <em>tool error</em>
+    = the tool or the request to it failed; <em>blocked</em> = the orchestrator refused
+    the call (out of scope or unsafe arguments) and nothing ran; <em>n/a</em> = a
+    planning or reporting step with no tool. <strong>Redacted</strong> = values masked
+    in that step's output.</p>
     <table>
-      <thead><tr><th>#</th><th>Node</th><th>Tool</th><th>Arguments</th><th>Result</th>
-      <th>Flags</th><th>Rationale &amp; result preview</th></tr></thead>
+      <thead><tr><th>#</th><th>Node</th><th>Tool</th><th>Arguments</th><th>Tool execution</th>
+      <th>Redacted</th><th>Flags</th><th>Rationale &amp; result preview</th></tr></thead>
       <tbody>{_decision_rows(decisions)}</tbody>
     </table>
   </section>

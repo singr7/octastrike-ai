@@ -7,6 +7,7 @@ are intentionally terse.
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import urllib.parse
@@ -15,7 +16,7 @@ from typing import Any, Dict, Optional, Tuple
 import requests
 from langchain_core.tools import tool
 
-from redaction import redact  # reuse the existing redaction engine
+from redaction import HITS_HEADER, count_hits, redact  # reuse the existing redaction engine
 
 from . import config
 
@@ -66,22 +67,55 @@ def _post(endpoint: str, payload: Dict[str, Any], scope_field: str = "target",
     The scope check uses scope_value when given, else payload[scope_field]. This
     lets a wrapper scope-check the real URL even when the payload field carries a
     normalized value (e.g. a bare host, or a temp-file path for httpx -l).
+
+    The result carries a "redactions" list: how many values each redaction rule
+    replaced, on the server and here (counts and rule names only).
     """
     target = str(scope_value if scope_value is not None else payload.get(scope_field, ""))
     try:
         _check_scope(target)
     except ScopeError as e:
-        return redact({"success": False, "error": str(e), "out_of_scope": True})
+        return _finish({"success": False, "error": str(e), "out_of_scope": True}, {})
 
     url = f"{config.SERVER_URL}/{endpoint.lstrip('/')}"
     try:
         resp = requests.post(url, json=payload, timeout=config.TOOL_TIMEOUT)
         resp.raise_for_status()
-        return redact(resp.json())
+        return _finish(resp.json(), _server_hits(resp))
     except requests.exceptions.RequestException as e:
-        return redact({"success": False, "error": f"Request failed: {e}"})
+        return _finish({"success": False, "error": f"Request failed: {e}"}, {})
     except ValueError as e:  # non-JSON body
-        return redact({"success": False, "error": f"Bad response: {e}"})
+        return _finish({"success": False, "error": f"Bad response: {e}"}, {})
+
+
+def _server_hits(resp: "requests.Response") -> Optional[Dict[str, int]]:
+    """Per-rule counts the server reported, or None if it did not report any."""
+    raw = resp.headers.get(HITS_HEADER)
+    if raw is None:
+        return None  # older server without redaction reporting
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {str(k): int(v) for k, v in data.items()
+            if isinstance(v, int) and not isinstance(v, bool)}
+
+
+def _finish(result: Any, server_hits: Optional[Dict[str, int]]) -> Any:
+    with count_hits() as local_hits:
+        result = redact(result)
+    if not isinstance(result, dict):
+        return result
+    hits = dict(server_hits or {})
+    for name, n in local_hits.items():
+        hits[name] = hits.get(name, 0) + n
+    # A list of {"rule", "count"} rather than {rule: count}: rule names such as
+    # "password_flag" would make the redactor treat the counts as secret values.
+    result["redactions"] = [{"rule": k, "count": v} for k, v in sorted(hits.items())]
+    result["redactions_reported"] = server_hits is not None
+    return result
 
 
 # ---------------------------------------------------------------------------

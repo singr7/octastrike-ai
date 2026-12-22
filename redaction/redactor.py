@@ -40,6 +40,47 @@ _CACHE_LIMIT = 4096
 
 Replace = Callable[[str, Rule], str]
 
+# Per-thread stack of hit tallies, so a caller can ask how many values one
+# operation (e.g. one API request) redacted, by rule. Counts only, never values.
+_tallies = threading.local()
+
+
+def _stack() -> list[dict[str, int]]:
+    stack = getattr(_tallies, "stack", None)
+    if stack is None:
+        stack = _tallies.stack = []
+    return stack
+
+
+def start_tally() -> dict[str, int]:
+    """Begin counting redaction hits in this thread; returns the live counts."""
+    counts: dict[str, int] = {}
+    _stack().append(counts)
+    return counts
+
+
+def stop_tally() -> dict[str, int]:
+    """End the innermost tally and return its counts (also added to any outer one)."""
+    stack = _stack()
+    if not stack:
+        return {}
+    counts = stack.pop()
+    if stack:
+        _add_hits(stack[-1], counts)
+    return counts
+
+
+def _add_hits(into: dict[str, int], hits: dict[str, int]) -> None:
+    for name, n in hits.items():
+        if n:
+            into[name] = into.get(name, 0) + n
+
+
+def _record_hits(hits: dict[str, int]) -> None:
+    stack = getattr(_tallies, "stack", None)
+    if stack:
+        _add_hits(stack[-1], hits)
+
 
 @dataclass
 class RedactionResult:
@@ -191,7 +232,9 @@ class Redactor:
         try:
             result = self.backend.apply(text, ruleset.active_rules(), replace)
         except Exception:
+            _record_hits({"error": 1})
             return RedactionResult(ERROR_MARKER, {"error": 1})
+        _record_hits(result.hits)
         if long:
             if len(ruleset.clean_texts) >= _CACHE_LIMIT:
                 ruleset.clean_texts.clear()
@@ -288,6 +331,7 @@ class Redactor:
         if secret is None:
             return self._redact_text(text).text
         settings = self.ruleset.settings
+        original = text
         for _ in range(_MAX_PASSES):
             # Everything except our own markers goes, then the normal rules run.
             parts, position = [], 0
@@ -296,6 +340,8 @@ class Redactor:
                 position = end
             redacted = self._redact_text("".join(parts) + text[position:]).text
             if redacted == text:
+                if text != original:
+                    _record_hits({secret.name: 1})  # the secret field's value itself
                 return text
             text = redacted
         return ERROR_MARKER
