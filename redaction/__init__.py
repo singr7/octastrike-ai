@@ -9,14 +9,22 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from .logfilter import RedactingLogFilter
-from .redactor import ERROR_MARKER, Redactor
+from .redactor import ERROR_MARKER, Redactor, start_tally, stop_tally
 from .ruleset import RuleSet
 from .vault import TokenVault
 
-__all__ = ["get_redactor", "redact", "install_log_filter"]
+__all__ = [
+    "get_redactor", "redact", "install_log_filter",
+    "count_hits", "start_tally", "stop_tally", "HITS_HEADER",
+]
+
+# Response header the server uses to report per-request hit counts (JSON object).
+HITS_HEADER = "X-Redaction-Hits"
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +53,24 @@ def redact(obj: Any) -> Any:
         return get_redactor().redact_obj(obj)
     except Exception:
         return {"error": ERROR_MARKER} if isinstance(obj, dict) else ERROR_MARKER
+
+
+@contextmanager
+def count_hits() -> Iterator[dict[str, int]]:
+    """Count, by rule name, the values redacted in this thread inside the block.
+
+        with count_hits() as hits:
+            clean = redact(data)
+        # hits == {"email": 2, "password_flag": 1}
+
+    Only counts are kept, never the values. Text that an earlier layer already
+    redacted counts zero, since redacting it again changes nothing.
+    """
+    counts = start_tally()
+    try:
+        yield counts
+    finally:
+        stop_tally()
 
 
 def install_log_filter(*logger_names: str) -> None:

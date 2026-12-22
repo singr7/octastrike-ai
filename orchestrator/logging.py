@@ -35,6 +35,8 @@ def _digest(result: Any, limit: int = 1200) -> Dict[str, Any]:
         "error": result.get("error"),
         "stdout_preview": stdout[:limit],
         "stdout_truncated": len(stdout) > limit,
+        "redactions": result.get("redactions"),
+        "redactions_reported": result.get("redactions_reported"),
     }
 
 

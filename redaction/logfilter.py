@@ -13,6 +13,18 @@ if TYPE_CHECKING:
     from .redactor import Redactor
 
 ERROR_TEXT = "[redaction-error]"
+
+
+def _begin_tally() -> None:
+    from .redactor import start_tally
+    start_tally()
+
+
+def _discard_tally() -> None:
+    from .redactor import _stack
+    stack = _stack()
+    if stack:
+        stack.pop()  # dropped, not merged into an outer tally
 _KEY_MARKER = "[REDACTED:PRIVATE_KEY_BLOCK]"
 _KEY_BEGIN = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")
 _KEY_END = re.compile(r"-----END[^-]+-----")
@@ -45,10 +57,14 @@ class RedactingLogFilter(logging.Filter):
         # With several handlers the same record arrives more than once.
         if getattr(record, "_redacted", False) is True:
             return True
+        # Log lines are not tool output: keep them out of any hit tally.
+        _begin_tally()
         try:
             self._redact(record)
         except Exception:
             _withhold(record)
+        finally:
+            _discard_tally()
         record._redacted = True
         return True
 

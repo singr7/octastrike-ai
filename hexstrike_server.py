@@ -41,7 +41,7 @@ import shutil
 import venv
 import zipfile
 from pathlib import Path
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, g
 import psutil
 import signal
 import requests
@@ -66,7 +66,7 @@ import mitmproxy
 from mitmproxy import http as mitmhttp
 from mitmproxy.tools.dump import DumpMaster
 from mitmproxy.options import Options as MitmOptions
-from redaction import install_log_filter, redact, get_redactor
+from redaction import install_log_filter, redact, get_redactor, start_tally, stop_tally, HITS_HEADER
 
 # ============================================================================
 # LOGGING CONFIGURATION (MUST BE FIRST)
@@ -101,6 +101,28 @@ app.config['JSON_SORT_KEYS'] = False
 # Redact every API response, including routes that bypass execute_command()
 _json_dumps = app.json.dumps
 app.json.dumps = lambda obj, **kwargs: _json_dumps(redact(obj), **kwargs)
+
+
+# Count what each request redacted, by rule, and report it in a response header
+# (counts only, never values) so the orchestrator can show it in its report.
+@app.before_request
+def _start_redaction_tally():
+    start_tally()
+    g._redaction_tally_open = True
+
+
+@app.after_request
+def _report_redaction_tally(response):
+    if g.pop("_redaction_tally_open", False):
+        hits = stop_tally()
+        response.headers[HITS_HEADER] = json.dumps(hits, separators=(",", ":"), sort_keys=True)
+    return response
+
+
+@app.teardown_request
+def _close_redaction_tally(_exc):
+    if g.pop("_redaction_tally_open", False):  # after_request did not run
+        stop_tally()
 
 # API Configuration
 API_PORT = int(os.environ.get('HEXSTRIKE_PORT', 8888))
