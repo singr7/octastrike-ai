@@ -120,6 +120,20 @@ PENTAGI_VERIFY_TLS: bool = _env_flag("PENTAGI_VERIFY_TLS", False)
 PENTAGI_HTTP_TIMEOUT: float = _env_float("PENTAGI_HTTP_TIMEOUT", 60.0)
 PENTAGI_POLL_SECONDS: float = _env_float("PENTAGI_POLL", 10.0)
 
+# PentAGI's agents run in containers, where "localhost" is the container itself.
+# A target on this machine is handed to PentAGI under the name containers use for
+# it, so one --target works for both engines: `localhost:3000` for OctaStrike is
+# `host.docker.internal:3000` for PentAGI (or e.g. `juice-shop:3000` when
+# scripts/stack.sh locks PentAGI's workers to the target's network).
+# Format: host=alias,host=alias. Empty value disables the mapping.
+PENTAGI_TARGET_MAP: dict = {
+    k.strip().lower(): v.strip()
+    for k, _, v in (pair.partition("=") for pair in os.environ.get(
+        "PENTAGI_TARGET_MAP", "localhost=host.docker.internal,127.0.0.1=host.docker.internal"
+    ).split(","))
+    if k.strip() and v.strip()
+}
+
 # Provider for createFlow: a base provider (anthropic, openai, ...) or the name of a
 # provider profile made in PentAGI (Settings -> Providers), e.g. one with cheap
 # models on the low-stakes roles. Empty: the first provider PentAGI has enabled.

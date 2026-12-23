@@ -141,6 +141,17 @@ orchestrator/
   per-engine Data Redaction breakdown; per-engine findings; plus one LLM-written unified
   executive summary + merged/de-duplicated findings list (by host + vuln type + severity).
 
+## Status (2026-12-23)
+
+All sessions built. S0 ran against PentAGI 2.3.0-ce ([spikes/PENTAGI_S0_NOTES.md](spikes/PENTAGI_S0_NOTES.md)).
+S1, S3, S4, S6 in PR #8; S2 (driver + budget supervisor) in PR #8 too; S5 adds
+`scripts/stack.sh` (incl. network-level scope lock for PentAGI workers),
+`orchestrator.pentagi_check` (preflight), `PENTAGI_TARGET_MAP` (one `--target` for both
+engines) and the docs. Deviations from the plan: polling stays (subscriptions not needed);
+`finishFlow` follows `stopFlow`; scope is enforced at the network level because PentAGI
+ignores prompt scope. Remaining: the live end-to-end on EC2 (runbook in
+[README.md](README.md#end-to-end-on-ec2)).
+
 ## Sessions (each independently mergeable; dependencies noted)
 
 - **S0 — Spike / confirm the API (do first).** Stand up PentAGI (compose) on dev/EC2,

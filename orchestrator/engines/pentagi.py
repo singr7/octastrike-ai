@@ -270,12 +270,27 @@ def host_port(target: str) -> Tuple[str, Optional[int]]:
     return (parsed.hostname or "").lower(), port
 
 
+def pentagi_target(target: str) -> str:
+    """The target as PentAGI's containers must address it (PENTAGI_TARGET_MAP)."""
+    host, _ = host_port(target)
+    alias = config.PENTAGI_TARGET_MAP.get(host)
+    if not alias:
+        return target
+    t = target.strip()
+    parsed = urllib.parse.urlparse(t if "://" in t else "//" + t)
+    netloc = parsed.netloc.replace(parsed.hostname or host, alias, 1) if parsed.hostname \
+        else parsed.netloc
+    out = parsed._replace(netloc=netloc).geturl()
+    return out if "://" in t else out.lstrip("/")
+
+
 def flow_input(ctx: EngineContext) -> str:
     """The flow's instruction: objective plus a hard scope statement."""
-    host, port = host_port(ctx.target)
+    target = pentagi_target(ctx.target)
+    host, port = host_port(target)
     where = f"host {host}" + (f", port {port} only" if port else "")
     return (
-        f"Authorized security assessment of {ctx.target}.\n"
+        f"Authorized security assessment of {target}.\n"
         f"Objective: {ctx.objective}\n\n"
         f"SCOPE (strict): {where}. Do not scan, probe or connect to any other host"
         + (" or port" if port else "")
@@ -529,8 +544,8 @@ class PentAGIEngine(Engine):
         """One redacted decision record per meaningful tool call."""
         subtasks = {str(s["id"]): s for t in data.get("tasks") or []
                     for s in (t.get("subtasks") or [])}
-        host, _ = host_port(ctx.target)
-        allowed = set(config.SCOPE) | target_addresses(host)
+        host, _ = host_port(pentagi_target(ctx.target))
+        allowed = set(config.SCOPE) | target_addresses(host) | {host}
         reported: set = set()  # one security event per out-of-scope host per flow
         step, previous = 0, None
         for call in data.get("toolCallLogs") or []:
@@ -586,7 +601,10 @@ class PentAGIEngine(Engine):
                 metrics: Dict[str, Any]) -> str:
         """Markdown report from Task.result + subtask results (redacted)."""
         lines = ["# PentAGI Assessment Report", "",
-                 f"- **Target:** {ctx.target}", f"- **Objective:** {ctx.objective}",
+                 f"- **Target:** {ctx.target}"
+                 + (f" (PentAGI addressed it as {pentagi_target(ctx.target)})"
+                    if pentagi_target(ctx.target) != ctx.target else ""),
+                 f"- **Objective:** {ctx.objective}",
                  f"- **PentAGI flow:** {flow_id} — {provider_note}",
                  f"- **Usage:** {metrics['tokens_in']} in / {metrics['tokens_out']} out tokens, "
                  f"${metrics['cost_usd']:.2f}, {metrics['toolcalls']} tool calls"]
