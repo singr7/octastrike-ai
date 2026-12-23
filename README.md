@@ -188,6 +188,22 @@ curl -X POST http://localhost:8888/api/intelligence/analyze-target \
 
 ---
 
+## LLM Orchestrator (OctaStrike + PentAGI)
+
+[`orchestrator/`](orchestrator/README.md) runs an LLM-driven assessment from one CLI, with
+OctaStrike's tools, [PentAGI](https://github.com/vxcontrol/pentagi)'s autonomous agents, or
+both, and writes one combined, redacted report:
+
+```bash
+scripts/stack.sh up --all --lock-scope      # server + Juice Shop + PentAGI (workers locked to the target)
+python -m orchestrator.run --engine both --target http://localhost:3000 --objective "recon only"
+```
+
+PentAGI runs under a budget supervisor (cost, tokens, time, tool calls). See
+[orchestrator/README.md](orchestrator/README.md) for setup, environment variables and limits.
+
+---
+
 ## AI Client Integration Setup
 
 ### Claude Desktop Integration or Cursor

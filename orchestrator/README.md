@@ -24,6 +24,11 @@ modify the server, the MCP shim, or the `redaction/` package.
   `ffuf`, `sqlmap`, `dalfox`, `nikto`, `katana`). Without them the loop still runs and logs, but each
   tool returns a "command not found" error from the server.
 - A target in scope — e.g. OWASP Juice Shop: `docker run -d -p 3000:3000 bkimminich/juice-shop`.
+- For `--engine pentagi` / `both`: a PentAGI deployment and API token (see
+  [PentAGI engine](#pentagi-engine)).
+
+`scripts/stack.sh up --all --lock-scope` does all of the above in one go (see
+[Start the stack](#start-the-stack)).
 
 ## Install
 
@@ -101,15 +106,21 @@ against PentAGI 2.3.0 in S0 ([spikes/PENTAGI_S0_NOTES.md](spikes/PENTAGI_S0_NOTE
 **Set up PentAGI** (docker compose, per its README): give it its own LLM provider key, merge
 [spikes/pentagi-demo.env.example](spikes/pentagi-demo.env.example) into its `.env` to keep
 its native tool-call limits low, log in (`admin@pentagi.com` / `admin`, then change it) and
-create an API token in Settings → API Tokens. PentAGI's agents run in containers, so a target
-on your own machine is `http://host.docker.internal:<port>`, and that host must be in
-`OCTASTRIKE_SCOPE`.
+create an API token in Settings → API Tokens. Then check everything without spending
+anything:
 
 ```bash
-export PENTAGI_TOKEN=<token> OCTASTRIKE_SCOPE=host.docker.internal
-python -m orchestrator.run --engine pentagi --target http://host.docker.internal:3000 \
+export PENTAGI_TOKEN=<token>
+python -m orchestrator.pentagi_check --target http://localhost:3000   # no flow, no LLM spend
+python -m orchestrator.run --engine both --target http://localhost:3000 \
     --objective "Recon only: identify web tech. No exploitation."
 ```
+
+**One `--target` for both engines.** PentAGI's agents run in containers, where `localhost`
+is the container itself. `PENTAGI_TARGET_MAP` (default
+`localhost=host.docker.internal,127.0.0.1=host.docker.internal`) rewrites the target's host
+for PentAGI only, so `http://localhost:3000` reaches the same app from both engines. The scope
+check uses the target as given.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -119,6 +130,7 @@ python -m orchestrator.run --engine pentagi --target http://host.docker.internal
 | `PENTAGI_PROVIDER` | first enabled | Base provider (`anthropic`, `openai`, …) or a provider profile name. Unknown names fall back to the default, with a warning |
 | `PENTAGI_MODEL`, `PENTAGI_CHEAP_MODEL` | unset | Set **both** to have the driver create a profile with the cheap model on `PENTAGI_CHEAP_ROLES` (default `simple,simpleJson,searcher,enricher,reflector,installer`) and the main model on the rest. Unset (or if creating it fails): every role uses the provider's own model |
 | `PENTAGI_POLL` | `10` | Seconds between polls |
+| `PENTAGI_TARGET_MAP` | `localhost=host.docker.internal,127.0.0.1=host.docker.internal` | Target host → name PentAGI's containers use for it (empty disables) |
 
 **Budget supervisor.** PentAGI has no dollar, token or wall-clock limit of its own; these are
 ours, checked on every poll against PentAGI's live usage counters. Defaults are a demo preset
@@ -153,9 +165,78 @@ engine **failed**, with PentAGI's error as the reason.
 - *Scope is not enforced by PentAGI.* The flow's input pins the agent to the target host and
   port, but in S0 it still scanned every port on the host. The driver refuses an
   out-of-scope target before starting, and flags tool calls that reach other hosts or scan the
-  full port range (`pentagi_scope_drift` in the security log), but it can't block them. For
-  real engagements, restrict PentAGI's worker containers at the network level (egress only to
-  the target).
+  full port range (`pentagi_scope_drift` in the security log), but it can't block them. Lock
+  the workers at the network level: [Locking PentAGI to the target](#locking-pentagi-to-the-target).
+- *Polling, not subscriptions.* PentAGI's GraphQL subscriptions authenticate (S0), but polling
+  every 10 s already gives live cost and progress, so the driver stays on polling.
+
+### Start the stack
+
+[`scripts/stack.sh`](../scripts/stack.sh) starts what a run needs and checks each piece:
+
+```bash
+export PENTAGI_DIR=~/pentagi            # PentAGI checkout (default: ../pentagi)
+export PENTAGI_TOKEN=<token>            # optional: enables the preflight at the end
+scripts/stack.sh up --all --lock-scope  # OctaStrike server + Juice Shop + PentAGI, locked
+scripts/stack.sh status
+scripts/stack.sh down --all             # stops everything; PentAGI's data volumes are kept
+```
+
+`up` takes any of `--pentagi`, `--juice-shop`, `--lock-scope` (or `--all` for the first two);
+the OctaStrike server always starts (log in `.run/octastrike-server.out`).
+
+### Locking PentAGI to the target
+
+`--lock-scope` creates an internal Docker network (`pentagi-scope`), connects the target
+container to it, and sets `DOCKER_NETWORK=pentagi-scope` in PentAGI's `.env`, so every
+worker container PentAGI starts for a flow joins that network only. Verified: from a worker
+on it, Juice Shop answers and the host, PentAGI itself and the internet are unreachable.
+Then point PentAGI at the container name:
+
+```bash
+export PENTAGI_TARGET_MAP=localhost=juice-shop,127.0.0.1=juice-shop OCTASTRIKE_SCOPE=localhost
+python -m orchestrator.run --engine both --target http://localhost:3000
+```
+
+Trade-offs: the workers can't install tools or search the internet from their shell
+(PentAGI's search tools run in its own container and still work); PentAGI's browser tool
+fetches pages through its `scraper` container, which is not locked, so it remains a
+(read-only, HTTP) way out. If the `pentagi-scope` network is deleted, PentAGI recreates it
+as an ordinary network on the next flow, without the lock: keep it, or rerun
+`--lock-scope` (which refuses a non-internal network of that name). Undo with
+`scripts/stack.sh unlock-scope`.
+
+For a **target that isn't a container** (e.g. a remote host, from EC2), lock egress on the
+Docker host instead: create the network with a fixed subnet and, in the `DOCKER-USER`
+iptables chain, allow traffic from that subnet to the target's address and port and drop the
+rest (set this up by hand; `stack.sh --lock-scope` is for container targets):
+
+```bash
+docker network create --subnet 172.30.0.0/24 pentagi-scope
+sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -j DROP
+sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -d <target-ip> -p tcp --dport <port> -j ACCEPT
+sudo iptables -I DOCKER-USER -s 172.30.0.0/24 -m state --state ESTABLISHED,RELATED -j ACCEPT
+# then DOCKER_NETWORK=pentagi-scope in PentAGI's .env and `docker compose up -d`
+```
+
+### End-to-end on EC2
+
+1. Instance: Ubuntu 22.04+, ≥ 2 vCPU / 8 GB, Docker + compose plugin; security group with
+   no public 8443/8888 (reach the UI over an SSH tunnel: `ssh -L 8443:localhost:8443 …`).
+2. Clone this repo and PentAGI side by side; `python3 -m venv octastrike-env` and install
+   `requirements.txt` + `orchestrator/requirements.txt`.
+3. PentAGI `.env`: copy `.env.example`, add one LLM key, merge
+   `orchestrator/spikes/pentagi-demo.env.example`, change the default secrets
+   (`COOKIE_SIGNING_SALT`, `PENTAGI_POSTGRES_PASSWORD`, `LOCAL_SCRAPER_PASSWORD`, …).
+4. `scripts/stack.sh up --all --lock-scope`, log in through the tunnel, change the admin
+   password, create an API token.
+5. `export PENTAGI_TOKEN=… PENTAGI_TARGET_MAP=localhost=juice-shop,127.0.0.1=juice-shop`
+   plus the orchestrator's own `ANTHROPIC_API_KEY`, then
+   `python -m orchestrator.pentagi_check --target http://localhost:3000` (all ✔).
+6. `python -m orchestrator.run --engine both --target http://localhost:3000 --objective "…"`.
+   Expect: live PentAGI cost lines, a combined Markdown + HTML report with both engines,
+   Annexure C phases, and `pentagi_scope_drift` events only if the agent tried to leave scope.
+7. `scripts/stack.sh down --all` when done (PentAGI keeps its data).
 
 ## Reading the decision log
 
