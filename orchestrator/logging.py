@@ -40,12 +40,22 @@ def _digest(result: Any, limit: int = 1200) -> Dict[str, Any]:
     }
 
 
+#: Engine recorded on a log record when none is given (and assumed by readers
+#: for records written before the field existed).
+DEFAULT_ENGINE = "octastrike"
+
+
 class DecisionLogger:
-    """Appends one JSONL record per decision to config.DECISION_LOG."""
+    """Appends one JSONL record per decision to config.DECISION_LOG.
+
+    Every record carries an ``engine`` field so one log file can hold the steps
+    of several engines under a single ``run_id``.
+    """
 
     def __init__(self, run_id: str, target: str, objective: str,
-                 path: Optional[str] = None):
+                 path: Optional[str] = None, engine: str = DEFAULT_ENGINE):
         self.run_id = run_id
+        self.engine = engine
         self.target = target
         self.objective = objective
         self.path = path or config.DECISION_LOG
@@ -53,9 +63,12 @@ class DecisionLogger:
     def log_decision(self, step: int, node: str, tool_selected: Optional[str],
                      tool_args: Optional[Dict[str, Any]], llm_rationale: str,
                      result: Any = None, pre_state_digest: Optional[str] = None,
-                     security_flags: Optional[list] = None) -> None:
+                     security_flags: Optional[list] = None,
+                     engine_outcome: Optional[Dict[str, Any]] = None,
+                     phase: Optional[str] = None) -> None:
         record = {
             "run_id": self.run_id,
+            "engine": self.engine,
             "step": step,
             "ts": datetime.now(timezone.utc).isoformat(),
             "node": node,
@@ -69,9 +82,15 @@ class DecisionLogger:
             "success": (result.get("success") if isinstance(result, dict) else None),
             "security_flags": security_flags,
         }
+        if phase is not None:
+            # recon | scan | exploit | report (Annexure C); inferred when absent.
+            record["phase"] = phase
+        if engine_outcome is not None:
+            # Multi-engine runs: how this engine ended (status/steps/error/metrics).
+            record["engine_outcome"] = engine_outcome
         # Belt-and-braces: redact the whole record once more before writing.
         record = redact(record)
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        log.info("decision step=%s node=%s tool=%s success=%s",
-                 step, node, tool_selected, record["success"])
+        log.info("decision engine=%s step=%s node=%s tool=%s success=%s",
+                 self.engine, step, node, tool_selected, record["success"])
