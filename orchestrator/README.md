@@ -60,10 +60,9 @@ export LLM_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-...
 OctaStrike then PentAGI on the same target and objective under one `run_id` and writes one
 combined Markdown report with an engine-outcome table and a section per engine; if one engine
 fails, the other is still reported (exit 0 if any engine produced findings, 1 if none did).
-Declining an approval or pressing Ctrl-C stops the whole run. The PentAGI engine itself is
-not built yet (see [PENTAGI_INTEGRATION_PLAN.md](PENTAGI_INTEGRATION_PLAN.md)): `--engine pentagi`
-exits with "not implemented yet", and under `both` it is reported as failed. Every decision
-and security record carries an `engine` field.
+Declining an approval or pressing Ctrl-C stops the whole run. `--engine pentagi` runs PentAGI
+alone (see [PentAGI engine](#pentagi-engine) below). Every decision and security record
+carries an `engine` field.
 
 Outputs:
 - live trace of each decision on stdout,
@@ -92,6 +91,72 @@ checks → reporting, with what each step did and its redacted result. OctaStrik
 from the tool used (see `orchestrator/phases.py`); PentAGI phases from the `phase` its steps
 record, else the task wording.
 
+## PentAGI engine
+
+`--engine pentagi` (or `both`) drives a [PentAGI](https://github.com/vxcontrol/pentagi) flow
+over its GraphQL API: `createFlow` → poll status and live usage under a budget supervisor →
+fetch tasks and tool-call logs → redact → decision log + report. API shapes were confirmed
+against PentAGI 2.3.0 in S0 ([spikes/PENTAGI_S0_NOTES.md](spikes/PENTAGI_S0_NOTES.md)).
+
+**Set up PentAGI** (docker compose, per its README): give it its own LLM provider key, merge
+[spikes/pentagi-demo.env.example](spikes/pentagi-demo.env.example) into its `.env` to keep
+its native tool-call limits low, log in (`admin@pentagi.com` / `admin`, then change it) and
+create an API token in Settings → API Tokens. PentAGI's agents run in containers, so a target
+on your own machine is `http://host.docker.internal:<port>`, and that host must be in
+`OCTASTRIKE_SCOPE`.
+
+```bash
+export PENTAGI_TOKEN=<token> OCTASTRIKE_SCOPE=host.docker.internal
+python -m orchestrator.run --engine pentagi --target http://host.docker.internal:3000 \
+    --objective "Recon only: identify web tech. No exploitation."
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PENTAGI_URL` | `https://localhost:8443` | PentAGI base URL |
+| `PENTAGI_TOKEN` | — (required) | API token |
+| `PENTAGI_VERIFY_TLS` | `0` | PentAGI ships a self-signed certificate |
+| `PENTAGI_PROVIDER` | first enabled | Base provider (`anthropic`, `openai`, …) or a provider profile name. Unknown names fall back to the default, with a warning |
+| `PENTAGI_MODEL`, `PENTAGI_CHEAP_MODEL` | unset | Set **both** to have the driver create a profile with the cheap model on `PENTAGI_CHEAP_ROLES` (default `simple,simpleJson,searcher,enricher,reflector,installer`) and the main model on the rest. Unset (or if creating it fails): every role uses the provider's own model |
+| `PENTAGI_POLL` | `10` | Seconds between polls |
+
+**Budget supervisor.** PentAGI has no dollar, token or wall-clock limit of its own; these are
+ours, checked on every poll against PentAGI's live usage counters. Defaults are a demo preset
+(one recon flow on Juice Shop cost about $2.20 and 19 minutes in S0); `0` disables a cap.
+
+| Variable | Default | Stops the flow when |
+|---|---|---|
+| `PENTAGI_MAX_COST` | `3.0` | LLM cost (USD) reaches it |
+| `PENTAGI_MAX_TOKENS` | `1500000` | input + output tokens reach it |
+| `PENTAGI_WALL_CLOCK` | `1800` | seconds since the flow started |
+| `PENTAGI_MAX_TASKS` | `3` | the flow has more tasks than this |
+| `PENTAGI_MAX_TOOLCALLS` | `80` | tool calls reach it |
+| `PENTAGI_STALL_SECONDS` | `300` | no new tokens, tool calls or subtasks for this long (e.g. provider out of credit) |
+| `PENTAGI_FINISH_ON_STOP` | `1` | after `stopFlow`, also call `finishFlow` |
+| `PENTAGI_RELEASE_ON_DONE` | `1` | call `finishFlow` after a natural end too |
+
+A breach is not a failure: the driver calls `stopFlow` (cancels the agents and kills their
+terminal commands), fetches what was gathered, then calls `finishFlow` (marks the flow
+finished and removes its Kali container, a safeguard in case anything survived the stop),
+logs the reason as a `supervisor` record and returns a **partial** report. Ctrl-C does the
+same. `finishFlow` is final: the flow can't be resumed in PentAGI's UI, and its unfinished
+subtasks show as "finished" there, so read *why* it stopped from our report.
+
+**Outcome.** A done flow sits in PentAGI's `waiting` state; the driver reads completion from
+the tasks. A task that failed with no results (bad provider key, out of credit) makes the
+engine **failed**, with PentAGI's error as the reason.
+
+**Limitations.**
+- *Raw data inside PentAGI:* PentAGI's agents see unredacted target data and send it to
+  PentAGI's own LLM provider. Our redaction covers only what comes back into our logs and
+  reports. The report footer says so.
+- *Scope is not enforced by PentAGI.* The flow's input pins the agent to the target host and
+  port, but in S0 it still scanned every port on the host. The driver refuses an
+  out-of-scope target before starting, and flags tool calls that reach other hosts or scan the
+  full port range (`pentagi_scope_drift` in the security log), but it can't block them. For
+  real engagements, restrict PentAGI's worker containers at the network level (egress only to
+  the target).
+
 ## Reading the decision log
 
 Each line is one step. Pretty-print a run:
@@ -103,7 +168,7 @@ jq -c '{step, node, tool_selected, success}' orchestrator_decisions.jsonl
 ## Safety
 
 Output is redacted before it reaches the model or the logs; an engagement scope is enforced; runs
-are bounded by `--max-steps`; and `--approve` / `OCTASTRIKE_REQUIRE_APPROVAL=1` pauses for human
+are bounded by `--max-steps` (PentAGI: by the budget supervisor above); and `--approve` / `OCTASTRIKE_REQUIRE_APPROVAL=1` pauses for human
 confirmation before each tool call.
 
 Only run this against systems you are authorized to test.

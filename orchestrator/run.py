@@ -8,8 +8,8 @@ The default engine, ``octastrike``, requires the OctaStrike server running
 (default :8888) and an LLM key set for the configured provider (see
 orchestrator/config.py). ``both`` runs octastrike then pentagi on the same
 target/objective under one run_id; if one engine fails, the other is still
-reported. ``pentagi`` is planned (see orchestrator/PENTAGI_INTEGRATION_PLAN.md):
-on its own it exits with an error, and under ``both`` it is reported as failed.
+reported. ``pentagi`` drives a PentAGI flow over its GraphQL API under a budget
+supervisor (PENTAGI_* env vars; see orchestrator/README.md).
 """
 
 from __future__ import annotations
@@ -127,6 +127,8 @@ def main(argv=None) -> int:
 
     print(f"▶ OctaStrike LLM orchestrator  run_id={run_id}  engine={args.engine}")
     print(f"  {config.describe()}")
+    if "pentagi" in names:
+        print(f"  {config.describe_pentagi()}")
     print(f"  target={args.target}  objective={args.objective!r}  max_steps={args.max_steps}"
           f"  approval={require_approval}\n")
 

@@ -478,12 +478,21 @@ async def _subs_async(client: Client, args) -> Dict[str, Any]:
                     start = "subscribe" if proto == "graphql-transport-ws" else "start"
                     await ws.send(json.dumps({
                         "id": "1", "type": start,
-                        "payload": {"query": "subscription { flowUpdated(flowId: %s) { id status } }"
+                        # flowUpdated takes no args (S0); messageLogAdded is per-flow.
+                        "payload": {"query": "subscription { messageLogAdded(flowId: %s) { id type flowId taskId subtaskId createdAt } }"
                                              % json.dumps(args.flow_id)}}))
+                    deadline = time.monotonic() + args.listen
+                    events: List[Any] = []
                     try:
-                        attempt["first_event"] = json.loads(await asyncio.wait_for(ws.recv(), args.listen))
+                        while len(events) < 5:
+                            msg = json.loads(await asyncio.wait_for(
+                                ws.recv(), max(0.1, deadline - time.monotonic())))
+                            if msg.get("type") in ("ka", "ping", "pong"):
+                                continue  # keep-alives are not events
+                            events.append(msg)
                     except asyncio.TimeoutError:
-                        attempt["first_event"] = f"(no event within {args.listen}s)"
+                        pass
+                    attempt["events"] = events or f"(no event within {args.listen}s)"
         except Exception as exc:  # noqa: BLE001 - spike: record whatever happens
             attempt["error"] = f"{type(exc).__name__}: {exc}"
         out["attempts"].append(attempt)

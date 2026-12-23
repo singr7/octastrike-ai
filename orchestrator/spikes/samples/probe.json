@@ -1,0 +1,69 @@
+{
+  "ts": "2026-12-23T11:00:15.116127+00:00",
+  "graphql_endpoint": "https://localhost:8443/api/v1/graphql",
+  "auth_ok": true,
+  "providers": [
+    {
+      "name": "anthropic",
+      "type": "anthropic"
+    }
+  ],
+  "flows": [],
+  "settings": {
+    "debug": false,
+    "askUser": false,
+    "version": "2.3.0-ce",
+    "dockerInside": false,
+    "isDevelopMode": false,
+    "assistantUseAgents": false
+  },
+  "settingsProviders": {
+    "enabled": {
+      "openai": false,
+      "anthropic": true,
+      "gemini": false,
+      "bedrock": false,
+      "ollama": false,
+      "custom": false,
+      "deepseek": false,
+      "glm": false,
+      "kimi": false,
+      "qwen": false,
+      "minimax": false,
+      "mistral": false,
+      "xai": false
+    },
+    "userDefined": []
+  },
+  "rest_probe": {
+    "/api/v1/info": {
+      "status": 200,
+      "content_type": "application/json; charset=utf-8"
+    },
+    "/api/v1/flows": {
+      "status": 301,
+      "content_type": "text/html; charset=utf-8"
+    },
+    "/api/v1/flows/": {
+      "status": 400,
+      "content_type": "application/json; charset=utf-8"
+    },
+    "/api/v1/providers": {
+      "status": 301,
+      "content_type": "text/html; charset=utf-8"
+    },
+    "/api/v1/tokens": {
+      "status": 301,
+      "content_type": "text/html; charset=utf-8"
+    },
+    "/api/v1/user": {
+      "status": 301,
+      "content_type": "text/html; charset=utf-8"
+    },
+    "/api/v1/graphql": {
+      "status": 422,
+      "content_type": "application/json"
+    }
+  },
+  "unauthenticated_graphql_status": 403
+}

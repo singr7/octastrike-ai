@@ -141,6 +141,9 @@ groups:
         pattern: '\d(?:(?<!\w.)|(?<=\\[nrt].))\d{2}-\d{2}-\d{4}\b'
       - name: credit_card
         pattern: '[2-6](?:(?<!\w.)|(?<=\\[nrt].))(?:[ \-]?\d){12,15}\b'  # cards start with 2-6; timestamps do not
+      - name: home_dir_user           # the username in /Users/<u>/, /home/<u>/, C:\Users\<u>\ (dev-server error pages leak these)
+        pattern: '(?:(?<![\w.])/(?:Users|home)/|\b[A-Za-z]:\\{1,2}Users\\{1,2})(?!Shared\b|Public\b|<)([A-Za-z0-9._-]{2,64})'
+        capture_group: 1
 
   network:
     enabled: false                    # off by default — internal IPs are often the point of a scan

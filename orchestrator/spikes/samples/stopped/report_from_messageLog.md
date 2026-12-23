@@ -1,0 +1,1 @@
+Recon only: identify web tech on http://host.docker.internal:3000. Only port 3000; do not scan other ports. No exploitation.

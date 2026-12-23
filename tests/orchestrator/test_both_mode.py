@@ -65,7 +65,8 @@ def test_engines_for():
     assert engines_for("octastrike") == ("octastrike",)
 
 
-def test_both_with_pentagi_unbuilt_still_reports_octastrike(octa_ok, capsys):
+def test_both_with_pentagi_failing_still_reports_octastrike(octa_ok, capsys, monkeypatch):
+    monkeypatch.setattr(config, "PENTAGI_TOKEN", "")       # PentAGI can't start
     rc = run_mod.main(["--target", TARGET, "--engine", "both", "--objective", "recon"])
 
     assert rc == run_mod.EXIT_OK
@@ -74,12 +75,12 @@ def test_both_with_pentagi_unbuilt_still_reports_octastrike(octa_ok, capsys):
     outcome = {r["engine"]: r for r in recs if r["node"] == "engine"}
     assert outcome["octastrike"]["success"] is True
     assert outcome["pentagi"]["success"] is False
-    assert "not implemented" in outcome["pentagi"]["llm_rationale"]
+    assert "PENTAGI_TOKEN is not set" in outcome["pentagi"]["llm_rationale"]
 
     md = _report(octa_ok, recs[0]["run_id"])
     assert md.startswith("# Combined Assessment Report")
     assert "| OctaStrike (HexStrike) | completed | 1 |" in md
-    assert "| PentAGI | failed | 0 | engine 'pentagi' is not implemented yet" in md
+    assert "| PentAGI | failed | 0 | PENTAGI_TOKEN is not set" in md
     assert "### Findings" in md and "SQLi on /login" in md       # headings demoted
     assert (octa_ok / f"orchestrator_report_{recs[0]['run_id']}.html").exists()
     out = capsys.readouterr()

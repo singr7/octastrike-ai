@@ -16,7 +16,7 @@ from langchain_core.messages import AIMessage  # noqa: E402
 from orchestrator import config, run as run_mod  # noqa: E402
 from orchestrator.engines import (  # noqa: E402
     ENGINE_CHOICES, STATUS_ABORTED, STATUS_COMPLETED, STATUS_FAILED,
-    EngineContext, EngineNotImplemented, get_engine,
+    EngineContext, get_engine,
 )
 from orchestrator.engines import octastrike as octa  # noqa: E402
 from orchestrator.guard import InjectionGuard  # noqa: E402
@@ -105,8 +105,7 @@ def test_security_records_carry_engine(tmp_path):
 def test_registry():
     assert ENGINE_CHOICES == ("octastrike", "pentagi", "both")
     assert get_engine("octastrike").name == "octastrike"
-    with pytest.raises(EngineNotImplemented):
-        get_engine("pentagi")
+    assert get_engine("pentagi").name == "pentagi"
     for name in ("both", "nope"):
         with pytest.raises(ValueError):
             get_engine(name)
@@ -213,6 +212,7 @@ def test_engine_failure_is_a_result_not_a_crash(sandbox, monkeypatch):
     assert run_mod.main(["--target", TARGET]) == run_mod.EXIT_FAILED
 
 
-def test_cli_unimplemented_engine_exits_cleanly(sandbox, capsys):
+def test_cli_pentagi_without_token_exits_cleanly(sandbox, capsys, monkeypatch):
+    monkeypatch.setattr(config, "PENTAGI_TOKEN", "")
     assert run_mod.main(["--target", TARGET, "--engine", "pentagi"]) == run_mod.EXIT_FAILED
-    assert "not implemented yet" in capsys.readouterr().err
+    assert "PENTAGI_TOKEN is not set" in capsys.readouterr().err

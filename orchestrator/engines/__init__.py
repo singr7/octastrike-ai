@@ -1,8 +1,8 @@
 """Assessment engines behind one interface (see ``engines/base.py``).
 
     octastrike  the LangGraph loop driving the OctaStrike tool server (default)
-    pentagi     PentAGI autonomous agent over its GraphQL API   (Session S2)
-    both        octastrike then pentagi under one run_id          (Session S3)
+    pentagi     PentAGI autonomous agent over its GraphQL API
+    both        octastrike then pentagi under one run_id
 
 Engines are imported lazily so selecting one never pulls in another's deps.
 """
@@ -20,7 +20,7 @@ DEFAULT_ENGINE = "octastrike"
 ENGINE_CHOICES = ("octastrike", "pentagi", "both")
 
 #: The subset that can actually run today.
-IMPLEMENTED = ("octastrike",)
+IMPLEMENTED = ("octastrike", "pentagi")
 
 #: Run modes that run several engines, in order, under one run_id.
 RUN_MODES = {"both": ("octastrike", "pentagi")}
@@ -47,6 +47,9 @@ def get_engine(name: str, **kwargs) -> Engine:
     if name == "octastrike":
         from .octastrike import OctaStrikeEngine
         return OctaStrikeEngine(**kwargs)
+    if name == "pentagi":
+        from .pentagi import PentAGIEngine
+        return PentAGIEngine(**kwargs)
     if name in RUN_MODES:
         raise ValueError(f"{name!r} is a run mode, not an engine; see engines_for()")
     if name in ENGINE_CHOICES:
