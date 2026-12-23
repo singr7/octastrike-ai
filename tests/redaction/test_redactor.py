@@ -244,7 +244,7 @@ def test_secret_fields_in_text(redactor, text, expected):
         ('{"body": "password=hunter22", "a": 1}', '{"body": "password=hu******", "a": 1}'),
         ("password=hunt\"er22", "password=hu*******"),
         ("postgres://admin:hunter22@db/x", "postgres://admin:hu******@db/x"),
-        ("PWD=/home/kali OLDPWD=/tmp", "PWD=/home/kali OLDPWD=/tmp"),
+        ("PWD=/opt/kali OLDPWD=/tmp", "PWD=/opt/kali OLDPWD=/tmp"),
         ("waf bypass: sqli", "waf bypass: sqli"),
         ("Enter password:\nnext line", "Enter password:\nnext line"),
         ("https://example.com:8443/x", "https://example.com:8443/x"),

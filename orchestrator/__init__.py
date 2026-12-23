@@ -5,4 +5,4 @@ A purely additive package: it drives the existing OctaStrike REST server
 the server, the MCP shim, or the redaction package is modified.
 """
 
-__all__ = ["config", "tools", "logging", "graph"]
+__all__ = ["config", "tools", "logging", "graph", "engines"]

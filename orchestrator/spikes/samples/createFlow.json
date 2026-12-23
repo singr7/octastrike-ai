@@ -1,0 +1,13 @@
+{
+  "id": 2,
+  "userId": 1,
+  "title": "untitled",
+  "status": "created",
+  "terminals": [],
+  "provider": {
+    "name": "anthropic",
+    "type": "anthropic"
+  },
+  "createdAt": "2026-12-23T11:00:42.899088Z",
+  "updatedAt": "2026-12-23T11:00:42.899088Z"
+}

@@ -1,0 +1,46 @@
+{
+  "ws_url": "wss://localhost:8443/api/v1/graphql",
+  "attempts": [
+    {
+      "subprotocol": "graphql-transport-ws",
+      "accepted_subprotocol": "graphql-transport-ws",
+      "init_reply": {
+        "payload": {
+          "Authorization": "Be*********************************************************************************************************************************************************************************************************************************************************************"
+        },
+        "type": "connection_ack"
+      },
+      "first_event": {
+        "payload": [
+          {
+            "message": "Unknown argument \"flowId\" on field \"Subscription.flowUpdated\".",
+            "locations": [
+              {
+                "line": 1,
+                "column": 16
+              }
+            ],
+            "extensions": {
+              "code": "GRAPHQL_VALIDATION_FAILED"
+            }
+          }
+        ],
+        "id": "1",
+        "type": "error"
+      }
+    },
+    {
+      "subprotocol": "graphql-ws",
+      "accepted_subprotocol": "graphql-ws",
+      "init_reply": {
+        "payload": {
+          "Authorization": "Be*********************************************************************************************************************************************************************************************************************************************************************"
+        },
+        "type": "connection_ack"
+      },
+      "first_event": {
+        "type": "ka"
+      }
+    }
+  ]
+}
