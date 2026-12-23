@@ -19,6 +19,7 @@ Everything is driven by environment variables so the model can be swapped
 from __future__ import annotations
 
 import os
+from typing import Optional
 
 SERVER_URL: str = os.environ.get("OCTASTRIKE_SERVER", "http://127.0.0.1:8888").rstrip("/")
 
@@ -60,18 +61,31 @@ _DEFAULT_MODELS = {
 }
 
 
-def get_llm(temperature: Optional[float] = None):
-    """Return a LangChain chat model for the configured provider.
+def get_llm(
+    temperature: Optional[float] = None,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+):
+    """Return a LangChain chat model for the configured (or per-job) provider.
 
     Uses langchain's init_chat_model so any supported provider works; the model
     must support tool calling (bind_tools), which all the defaults do.
+
+    When api_key is provided, it is passed directly to the client constructor
+    without mutating os.environ (safe for concurrent BYOK jobs).
+
+    When base_url is provided (or LLM_BASE_URL is set), LLM requests are sent
+    to that custom endpoint (for example, Server A's private AI relay).
 
     We set a generous max_tokens and otherwise leave thinking to the model's
     default (adaptive on modern Claude). temperature is only passed when
     explicitly set — newer Claude models reject it.
     """
-    provider = os.environ.get("LLM_PROVIDER", "anthropic").lower()
-    model = os.environ.get("LLM_MODEL") or _DEFAULT_MODELS.get(provider)
+    provider = (provider or os.environ.get("LLM_PROVIDER", "anthropic")).lower()
+    model = model or os.environ.get("LLM_MODEL") or _DEFAULT_MODELS.get(provider)
+    base_url = (base_url or os.environ.get("LLM_BASE_URL") or "").strip() or None
     if not model:
         raise RuntimeError(
             f"No LLM_MODEL set and no default for provider '{provider}'. "
@@ -81,6 +95,10 @@ def get_llm(temperature: Optional[float] = None):
     from langchain.chat_models import init_chat_model
 
     kwargs = {"model_provider": provider, "max_tokens": MAX_TOKENS}
+    if api_key:
+        kwargs["api_key"] = api_key
+    if base_url:
+        kwargs["base_url"] = base_url
     if temperature is not None:
         kwargs["temperature"] = temperature
 

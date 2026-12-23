@@ -57,9 +57,21 @@ class AgentState(TypedDict):
     findings: Optional[str]
 
 
-def build_graph(logger: DecisionLogger, guard: InjectionGuard,
-                require_approval: bool = False):
-    llm = config.get_llm()
+def build_graph(
+    logger: DecisionLogger,
+    guard: InjectionGuard,
+    require_approval: bool = False,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+):
+    llm = config.get_llm(
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
+    )
     llm_with_tools = llm.bind_tools(TOOLS)
 
     # -- nodes -------------------------------------------------------------

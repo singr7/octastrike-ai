@@ -456,9 +456,17 @@ def render_html(run_id: str) -> str:
 </div></body></html>"""
 
 
-def write_report(run_id: str, want_pdf: bool = False) -> Dict[str, Optional[str]]:
+def write_report(
+    run_id: str,
+    want_pdf: bool = False,
+    output_dir: Optional[str] = None,
+) -> Dict[str, Optional[str]]:
     html_doc = render_html(run_id)
-    html_path = f"orchestrator_report_{run_id}.html"
+    if output_dir:
+        os.makedirs(output_dir, exist_ok=True)
+        html_path = os.path.join(output_dir, f"orchestrator_report_{run_id}.html")
+    else:
+        html_path = f"orchestrator_report_{run_id}.html"
     with open(html_path, "w", encoding="utf-8") as fh:
         fh.write(html_doc)
 
@@ -466,7 +474,11 @@ def write_report(run_id: str, want_pdf: bool = False) -> Dict[str, Optional[str]
     if want_pdf:
         try:
             from weasyprint import HTML  # optional
-            pdf_path = f"orchestrator_report_{run_id}.pdf"
+            pdf_path = (
+                os.path.join(output_dir, f"orchestrator_report_{run_id}.pdf")
+                if output_dir
+                else f"orchestrator_report_{run_id}.pdf"
+            )
             HTML(string=html_doc).write_pdf(pdf_path)
         except Exception:
             pdf_path = None  # weasyprint not installed / failed; HTML print-to-PDF still works

@@ -1,0 +1,337 @@
+"""In-memory job runner wrapping the OctaStrike LangGraph orchestrator.
+
+Security properties:
+- The user's BYOK `api_key` is kept ONLY in a local variable on the worker
+  thread for the lifetime of that run — never stored on the JobRecord, never
+  written to disk, never placed in os.environ, and never logged.
+- Tool results emitted to SSE clients are already redacted by the server and
+  orchestrator layers.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import threading
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
+
+from langchain_core.messages import AIMessage, ToolMessage
+
+from orchestrator import config
+from orchestrator.graph import _text, build_graph, initial_state
+from orchestrator.guard import InjectionGuard
+from orchestrator.logging import DecisionLogger
+from orchestrator.reporting import write_report
+
+from .models import JobCreateRequest, JobStatusLiteral, JobStatusResponse
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _validate_target_scope(target: str) -> None:
+    host = (urlparse(target).hostname or "").strip().lower()
+    if not host:
+        raise ValueError("Target URL must contain a valid hostname.")
+    if "*" not in config.SCOPE and host not in config.SCOPE:
+        raise ValueError(
+            f"Target host '{host}' is not in OCTASTRIKE_SCOPE ({sorted(config.SCOPE)})."
+        )
+
+
+def _validate_llm_base_url(llm_base_url: Optional[str]) -> Optional[str]:
+    if not llm_base_url:
+        return None
+    cleaned = llm_base_url.rstrip("/")
+    allowed_prefix = os.environ.get("OCTASTRIKE_ALLOWED_LLM_BASE_URL", "").strip().rstrip("/")
+    if allowed_prefix and not cleaned.startswith(allowed_prefix):
+        raise ValueError(
+            "Requested llm_base_url is not allowed by OCTASTRIKE_ALLOWED_LLM_BASE_URL."
+        )
+    return cleaned
+
+
+@dataclass
+class JobRecord:
+    job_id: str
+    target: str
+    objective: str
+    provider: str
+    model: Optional[str]
+    max_steps: int
+    require_approval: bool
+    llm_base_url: Optional[str] = None
+    status: JobStatusLiteral = "queued"
+    step_count: int = 0
+    error: Optional[str] = None
+    report_path: Optional[str] = None
+    created_at: str = field(default_factory=_utc_now)
+    updated_at: str = field(default_factory=_utc_now)
+    events: List[Dict[str, Any]] = field(default_factory=list)
+    subscribers: List[queue.Queue] = field(default_factory=list)
+    approval_event: threading.Event = field(default_factory=threading.Event)
+    approval_decision: Optional[bool] = None
+    cancel_requested: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def to_response(self) -> JobStatusResponse:
+        with self.lock:
+            return JobStatusResponse(
+                job_id=self.job_id,
+                status=self.status,
+                target=self.target,
+                objective=self.objective,
+                provider=self.provider,
+                model=self.model,
+                step_count=self.step_count,
+                max_steps=self.max_steps,
+                require_approval=self.require_approval,
+                error=self.error,
+                report_ready=bool(self.report_path and os.path.exists(self.report_path)),
+                created_at=self.created_at,
+                updated_at=self.updated_at,
+            )
+
+    def emit(self, event_type: str, payload: Dict[str, Any]) -> None:
+        event = {
+            "type": event_type,
+            "timestamp": _utc_now(),
+            **payload,
+        }
+        with self.lock:
+            self.events.append(event)
+            self.updated_at = event["timestamp"]
+            subs = list(self.subscribers)
+        for sub in subs:
+            try:
+                sub.put_nowait(event)
+            except queue.Full:
+                pass
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=500)
+        with self.lock:
+            for ev in self.events:
+                try:
+                    q.put_nowait(ev)
+                except queue.Full:
+                    break
+            self.subscribers.append(q)
+        return q
+
+    def unsubscribe(self, q: queue.Queue) -> None:
+        with self.lock:
+            if q in self.subscribers:
+                self.subscribers.remove(q)
+
+
+class JobManager:
+    def __init__(self, reports_dir: str = "runs") -> None:
+        self._jobs: Dict[str, JobRecord] = {}
+        self._lock = threading.Lock()
+        self._reports_dir = reports_dir
+
+    def get(self, job_id: str) -> Optional[JobRecord]:
+        with self._lock:
+            return self._jobs.get(job_id)
+
+    def start(self, req: JobCreateRequest) -> JobRecord:
+        target = str(req.target)
+        _validate_target_scope(target)
+        llm_base_url = _validate_llm_base_url(
+            str(req.llm_base_url) if req.llm_base_url else None
+        )
+
+        # Extract the raw secret strictly into a local variable passed to the
+        # worker thread; it is NOT attached to JobRecord.
+        ephemeral_api_key = req.api_key.get_secret_value()
+        job_id = uuid.uuid4().hex[:12]
+
+        record = JobRecord(
+            job_id=job_id,
+            target=target,
+            objective=req.objective,
+            provider=req.provider,
+            model=req.model,
+            max_steps=req.max_steps,
+            require_approval=req.require_approval,
+            llm_base_url=llm_base_url,
+        )
+        with self._lock:
+            self._jobs[job_id] = record
+
+        record.emit("status", {"status": "queued", "step_count": 0})
+
+        thread = threading.Thread(
+            target=self._run_job,
+            args=(record, ephemeral_api_key),
+            daemon=True,
+            name=f"octastrike-job-{job_id}",
+        )
+        thread.start()
+        return record
+
+    def approve(self, job_id: str, approved: bool) -> bool:
+        job = self.get(job_id)
+        if not job:
+            return False
+        with job.lock:
+            if job.status != "awaiting_approval":
+                return False
+            job.approval_decision = approved
+            job.approval_event.set()
+        return True
+
+    def cancel(self, job_id: str) -> bool:
+        job = self.get(job_id)
+        if not job:
+            return False
+        with job.lock:
+            job.cancel_requested = True
+            job.approval_decision = False
+            job.approval_event.set()
+        return True
+
+    def _run_job(self, job: JobRecord, api_key: str) -> None:
+        try:
+            with job.lock:
+                job.status = "running"
+            job.emit("status", {"status": "running", "step_count": 0})
+
+            logger = DecisionLogger(job.job_id, job.target, job.objective)
+            guard = InjectionGuard(job.job_id)
+            graph = build_graph(
+                logger,
+                guard,
+                require_approval=job.require_approval,
+                provider=job.provider,
+                model=job.model,
+                api_key=api_key,
+                base_url=job.llm_base_url,
+            )
+
+            cfg = {"configurable": {"thread_id": job.job_id}}
+            pending: Any = initial_state(job.target, job.objective, job.max_steps)
+            seen = 0
+
+            while True:
+                if job.cancel_requested:
+                    self._finish(job, "cancelled", "Cancelled by user.")
+                    return
+
+                for state in graph.stream(pending, cfg, stream_mode="values"):
+                    messages = state.get("messages", [])
+                    step_count = int(state.get("step_count") or 0)
+                    with job.lock:
+                        job.step_count = step_count
+
+                    for msg in messages[seen:]:
+                        if isinstance(msg, AIMessage):
+                            rationale = _text(msg.content).strip()
+                            tool_calls = [
+                                {"name": tc.get("name"), "args": tc.get("args", {})}
+                                for tc in (msg.tool_calls or [])
+                            ]
+                            job.emit(
+                                "plan",
+                                {
+                                    "step_count": step_count,
+                                    "rationale": rationale,
+                                    "tool_calls": tool_calls,
+                                },
+                            )
+                        elif isinstance(msg, ToolMessage):
+                            preview = _text(msg.content).strip()
+                            job.emit(
+                                "tool_result",
+                                {
+                                    "step_count": step_count,
+                                    "tool": getattr(msg, "name", None),
+                                    "preview": preview[:1500],
+                                },
+                            )
+                    seen = len(messages)
+
+                    if job.cancel_requested:
+                        self._finish(job, "cancelled", "Cancelled by user.")
+                        return
+
+                snap = graph.get_state(cfg)
+                if not snap.next:
+                    break
+
+                if job.require_approval and "act" in snap.next:
+                    with job.lock:
+                        job.approval_event.clear()
+                        job.approval_decision = None
+                        job.status = "awaiting_approval"
+                    job.emit(
+                        "approval_required",
+                        {
+                            "status": "awaiting_approval",
+                            "step_count": job.step_count,
+                        },
+                    )
+                    job.approval_event.wait()
+                    if job.cancel_requested or job.approval_decision is not True:
+                        self._finish(job, "cancelled", "Aborted at approval step.")
+                        return
+                    with job.lock:
+                        job.status = "running"
+                    job.emit(
+                        "status",
+                        {"status": "running", "step_count": job.step_count},
+                    )
+
+                pending = None
+
+            final_values = graph.get_state(cfg).values
+            findings = final_values.get("findings") or "(no report produced)"
+            step_count = int(final_values.get("step_count") or job.step_count)
+
+            # Persist markdown so reporting.write_report() can assemble the HTML.
+            md_path = f"orchestrator_report_{job.job_id}.md"
+            with open(md_path, "w", encoding="utf-8") as fh:
+                fh.write(findings)
+
+            out_dir = os.path.join(self._reports_dir, job.job_id)
+            report_out = write_report(job.job_id, output_dir=out_dir)
+
+            with job.lock:
+                job.step_count = step_count
+                job.report_path = report_out["html"]
+                job.status = "completed"
+
+            job.emit(
+                "completed",
+                {
+                    "status": "completed",
+                    "step_count": step_count,
+                    "report_ready": True,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - surface safe error message
+            message = str(exc)
+            # Never leak the user's API key even if an SDK includes it in an exception string.
+            if api_key and api_key in message:
+                message = message.replace(api_key, "[REDACTED_API_KEY]")
+            self._finish(job, "failed", message)
+        finally:
+            # Drop local reference promptly.
+            api_key = ""
+
+    def _finish(self, job: JobRecord, status: JobStatusLiteral, error: Optional[str]) -> None:
+        with job.lock:
+            job.status = status
+            job.error = error
+        job.emit("status", {"status": status, "error": error, "step_count": job.step_count})
+
+
+def format_sse(event: Dict[str, Any]) -> str:
+    return f"data: {json.dumps(event)}\n\n"
