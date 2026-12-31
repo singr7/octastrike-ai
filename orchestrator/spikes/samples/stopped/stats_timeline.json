@@ -1,0 +1,496 @@
+{
+  "flow_id": "3",
+  "stop_after": 120.0,
+  "stopped_at_s": 120.71938904200215,
+  "stopFlow_response": "success",
+  "ticks": [
+    {
+      "elapsed_s": 0.0,
+      "status": "created",
+      "ts": "2026-12-23T11:27:44.566038+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 0,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 10.1,
+      "status": "waiting",
+      "ts": "2026-12-23T11:27:54.614041+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 20.1,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:04.672487+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 30.2,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:14.722324+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 40.2,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:24.771089+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 50.3,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:34.823643+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 60.3,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:44.873148+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 70.4,
+      "status": "waiting",
+      "ts": "2026-12-23T11:28:54.930319+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 80.4,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:04.989020+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 90.5,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:15.055207+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 100.6,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:25.139997+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 110.6,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:35.222766+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 120.7,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:45.302738+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 131.0,
+      "status": "waiting",
+      "ts": "2026-12-23T11:29:55.593845+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 141.1,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:05.672788+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 151.2,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:15.750756+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 161.2,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:25.808459+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 171.3,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:35.880449+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 181.4,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:45.973890+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 191.5,
+      "status": "waiting",
+      "ts": "2026-12-23T11:30:56.052537+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 201.6,
+      "status": "waiting",
+      "ts": "2026-12-23T11:31:06.114128+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    },
+    {
+      "elapsed_s": 211.6,
+      "status": "waiting",
+      "ts": "2026-12-23T11:31:16.189344+00:00",
+      "usageStatsByFlow": {
+        "totalUsageIn": 0,
+        "totalUsageOut": 0,
+        "totalUsageCacheIn": 0,
+        "totalUsageCacheOut": 0,
+        "totalUsageCostIn": 0,
+        "totalUsageCostOut": 0
+      },
+      "flowStatsByFlow": {
+        "totalTasksCount": 1,
+        "totalSubtasksCount": 0,
+        "totalAssistantsCount": 0
+      },
+      "toolcallsStatsByFlow": {
+        "totalCount": 0,
+        "totalDurationSeconds": 0
+      }
+    }
+  ],
+  "questions": {
+    "usage_updates_mid_run": "compare usageStatsByFlow across ticks before the end",
+    "stopFlow_halts_spend": "after stopped_at_s, do toolcall/usage totals stop growing?"
+  }
+}

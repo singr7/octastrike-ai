@@ -1,0 +1,22 @@
+{
+  "id": 3,
+  "userId": 1,
+  "title": "Recon only…",
+  "status": "waiting",
+  "terminals": [
+    {
+      "id": 3,
+      "type": "primary",
+      "name": "pentagi-terminal-3",
+      "image": "vxcontrol/kali-linux",
+      "connected": true,
+      "createdAt": "2026-12-23T11:27:46.391289Z"
+    }
+  ],
+  "provider": {
+    "name": "anthropic",
+    "type": "anthropic"
+  },
+  "createdAt": "2026-12-23T11:27:44.529025Z",
+  "updatedAt": "2026-12-23T11:27:49.459898Z"
+}

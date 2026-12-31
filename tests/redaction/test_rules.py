@@ -54,7 +54,7 @@ def test_default_yaml_loads():
     rs = RuleSet.load()
     assert rs.validate() == []
     assert rs.source == str(DEFAULT_RULES_PATH)
-    assert names(rs) == CREDENTIAL_RULES | {"email", "us_ssn", "credit_card"}
+    assert names(rs) == CREDENTIAL_RULES | {"email", "us_ssn", "credit_card", "home_dir_user"}
     assert rs.settings == ruleset.DEFAULT_SETTINGS
     assert all(r._compiled.flags & re.MULTILINE for r in rs.rules)
 
@@ -256,3 +256,23 @@ def test_passwords_captured(text, expected):
 
 def test_password_before_ports_is_captured():
     assert "hunter2" in captured("nmap --password=hunter2 -p 80 h")
+
+
+@pytest.mark.parametrize("text,user", [
+    ("leaked dev path /Users/alice/Projects/app (info)", "alice"),
+    ('{"cwd":"/home/bob.smith/src"}', "bob.smith"),
+    ("at C:\\Users\\carol\\app\\x.js", "carol"),
+    ('"C:\\\\Users\\\\dave\\\\app"', "dave"),
+])
+def test_home_dir_username_redacted(text, user):
+    from redaction import redact
+    out = redact(text)
+    assert user not in out and "****" in out
+
+
+@pytest.mark.parametrize("text", [
+    "/Users/Shared/x", "/home/<user>/x", "/var/www/home/x", "api/Users/list", "/usr/bin/nmap",
+])
+def test_home_dir_rule_leaves_non_user_paths(text):
+    from redaction import redact
+    assert redact(text) == text

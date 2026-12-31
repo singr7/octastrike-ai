@@ -1,0 +1,26 @@
+[
+  {
+    "id": 59,
+    "type": "input",
+    "message": "Recon only: identify web tech on http://host.docker.internal:3000. Only port 3000; do not scan other ports. No exploitation.",
+    "thinking": null,
+    "result": "",
+    "resultFormat": "plain",
+    "flowId": 3,
+    "taskId": 3,
+    "subtaskId": null,
+    "createdAt": "2026-12-23T11:27:48.926275Z"
+  },
+  {
+    "id": 60,
+    "type": "report",
+    "message": "The task could not start: failed to create task for flow 3: failed to create task worker: failed to generate subtasks: failed to generate subtasks for task 3: failed to perform subtasks generator: failed to get subtasks generator result: failed to call agent chain: agent model call failed: anthropic: failed to create message: API returned unexpected status code: 400: Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits from $5: https://platform.claude.com/buy_credits",
+    "thinking": null,
+    "result": "Recon only: identify web tech on http://host.docker.internal:3000. Only port 3000; do not scan other ports. No exploitation.",
+    "resultFormat": "plain",
+    "flowId": 3,
+    "taskId": null,
+    "subtaskId": null,
+    "createdAt": "2026-12-23T11:27:49.457326Z"
+  }
+]

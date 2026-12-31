@@ -1,0 +1,22 @@
+{
+  "id": 2,
+  "userId": 1,
+  "title": "Scan Host Ports & Tech Stack",
+  "status": "waiting",
+  "terminals": [
+    {
+      "id": 2,
+      "type": "primary",
+      "name": "pentagi-terminal-2",
+      "image": "vxcontrol/kali-linux",
+      "connected": true,
+      "createdAt": "2026-12-23T11:00:47.213967Z"
+    }
+  ],
+  "provider": {
+    "name": "anthropic",
+    "type": "anthropic"
+  },
+  "createdAt": "2026-12-23T11:00:42.899088Z",
+  "updatedAt": "2026-12-23T11:19:44.539286Z"
+}

@@ -114,3 +114,83 @@ def describe() -> str:
         f"max_steps={MAX_STEPS} require_approval={REQUIRE_APPROVAL} "
         f"max_tokens={MAX_TOKENS} thinking=model-default(adaptive)"
     )
+
+
+# ---------------------------------------------------------------------------
+# PentAGI engine (orchestrator/engines/pentagi.py). See orchestrator/README.md.
+# ---------------------------------------------------------------------------
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip()
+    return float(raw) if raw else default
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    return default if not raw else raw in ("1", "true", "yes", "on")
+
+
+PENTAGI_URL: str = os.environ.get("PENTAGI_URL", "https://localhost:8443").rstrip("/")
+PENTAGI_TOKEN: str = os.environ.get("PENTAGI_TOKEN", "")
+PENTAGI_GRAPHQL_PATH: str = os.environ.get("PENTAGI_GRAPHQL_PATH", "/api/v1/graphql")
+# PentAGI ships a self-signed certificate.
+PENTAGI_VERIFY_TLS: bool = _env_flag("PENTAGI_VERIFY_TLS", False)
+PENTAGI_HTTP_TIMEOUT: float = _env_float("PENTAGI_HTTP_TIMEOUT", 60.0)
+PENTAGI_POLL_SECONDS: float = _env_float("PENTAGI_POLL", 10.0)
+
+# PentAGI's agents run in containers, where "localhost" is the container itself.
+# A target on this machine is handed to PentAGI under the name containers use for
+# it, so one --target works for both engines: `localhost:3000` for OctaStrike is
+# `host.docker.internal:3000` for PentAGI (or e.g. `juice-shop:3000` when
+# scripts/stack.sh locks PentAGI's workers to the target's network).
+# Format: host=alias,host=alias. Empty value disables the mapping.
+PENTAGI_TARGET_MAP: dict = {
+    k.strip().lower(): v.strip()
+    for k, _, v in (pair.partition("=") for pair in os.environ.get(
+        "PENTAGI_TARGET_MAP", "localhost=host.docker.internal,127.0.0.1=host.docker.internal"
+    ).split(","))
+    if k.strip() and v.strip()
+}
+
+# Provider for createFlow: a base provider (anthropic, openai, ...) or the name of a
+# provider profile made in PentAGI (Settings -> Providers), e.g. one with cheap
+# models on the low-stakes roles. Empty: the first provider PentAGI has enabled.
+# A name PentAGI doesn't know falls back to that same default, with a warning.
+PENTAGI_PROVIDER: str = os.environ.get("PENTAGI_PROVIDER", "").strip()
+# Optional: have the driver create that cheap per-role profile itself. Only when
+# BOTH are set; otherwise every role uses the provider's own models.
+PENTAGI_MODEL: str = os.environ.get("PENTAGI_MODEL", "").strip()
+PENTAGI_CHEAP_MODEL: str = os.environ.get("PENTAGI_CHEAP_MODEL", "").strip()
+PENTAGI_CHEAP_ROLES: tuple = tuple(
+    r.strip() for r in os.environ.get(
+        "PENTAGI_CHEAP_ROLES", "simple,simpleJson,searcher,enricher,reflector,installer"
+    ).split(",") if r.strip()
+)
+
+# Budget supervisor: our caps, which PentAGI itself lacks. Defaults are the "demo"
+# preset (one recon flow on Juice Shop cost ~$2.2 / 19 min in S0). 0 disables a cap.
+PENTAGI_MAX_COST: float = _env_float("PENTAGI_MAX_COST", 3.0)            # USD
+PENTAGI_MAX_TOKENS: float = _env_float("PENTAGI_MAX_TOKENS", 1_500_000)  # in + out
+PENTAGI_WALL_CLOCK: float = _env_float("PENTAGI_WALL_CLOCK", 1800)       # seconds
+PENTAGI_MAX_TASKS: float = _env_float("PENTAGI_MAX_TASKS", 3)
+PENTAGI_MAX_TOOLCALLS: float = _env_float("PENTAGI_MAX_TOOLCALLS", 80)
+# No new tokens / tool calls / subtasks for this long = stuck (e.g. provider out of
+# credit leaves a flow idle with $0 spend). Treated like a budget breach.
+PENTAGI_STALL_SECONDS: float = _env_float("PENTAGI_STALL_SECONDS", 300)
+# After stopFlow (budget breach, stall, Ctrl-C), also call finishFlow: belt and
+# braces in case a stop leaves work behind, and it releases the flow's Kali
+# container. finishFlow is final: the flow can't be resumed in PentAGI's UI.
+PENTAGI_FINISH_ON_STOP: bool = _env_flag("PENTAGI_FINISH_ON_STOP", True)
+# Also finishFlow after a natural end (a done flow otherwise sits in "waiting" with
+# its container running).
+PENTAGI_RELEASE_ON_DONE: bool = _env_flag("PENTAGI_RELEASE_ON_DONE", True)
+
+
+def describe_pentagi() -> str:
+    """PentAGI settings summary (no secrets)."""
+    caps = (f"cost=${PENTAGI_MAX_COST:g} tokens={PENTAGI_MAX_TOKENS:g} "
+            f"wall={PENTAGI_WALL_CLOCK:g}s tasks={PENTAGI_MAX_TASKS:g} "
+            f"toolcalls={PENTAGI_MAX_TOOLCALLS:g} stall={PENTAGI_STALL_SECONDS:g}s")
+    return (f"pentagi={PENTAGI_URL} provider={PENTAGI_PROVIDER or 'auto'} "
+            f"token={'set' if PENTAGI_TOKEN else 'MISSING'} verify_tls={PENTAGI_VERIFY_TLS} "
+            f"caps[{caps}] finish_on_stop={PENTAGI_FINISH_ON_STOP}")

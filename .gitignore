@@ -28,3 +28,6 @@ orchestrator_security.jsonl
 orchestrator_report_*.md
 orchestrator_report_*.html
 orchestrator_report_*.pdf
+
+# Stack script runtime (pid/log files)
+.run/

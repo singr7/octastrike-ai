@@ -1,0 +1,11 @@
+{
+  "types_seen": [
+    "done",
+    "file",
+    "input",
+    "report",
+    "terminal",
+    "thoughts"
+  ],
+  "report_entries": 6
+}
