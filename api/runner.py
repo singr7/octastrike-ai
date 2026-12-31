@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -25,13 +26,125 @@ from urllib.parse import urlparse
 from langchain_core.messages import AIMessage, ToolMessage
 
 from orchestrator import config
+from orchestrator.artifacts import UNIFIED, comparison_path, report_md_path
+from orchestrator.compare import compare_findings
+from orchestrator.engines import (
+    STATUS_COMPLETED,
+    STATUS_FAILED,
+    EngineContext,
+    EngineResult,
+)
 from orchestrator.graph import _text, build_graph, initial_state
 from orchestrator.guard import InjectionGuard
 from orchestrator.logging import DecisionLogger
 from orchestrator.reporting import write_report
+from orchestrator.run import combined_markdown
+from orchestrator.unify import unified_summary
 
-from .models import EngineLiteral, JobCreateRequest, JobStatusLiteral, JobStatusResponse
+from .models import (
+    ArtifactItem,
+    EngineLiteral,
+    JobCreateRequest,
+    JobStatusLiteral,
+    JobStatusResponse,
+)
 from .pentagi_client import run_pentagi_with_budget
+
+_JOB_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+
+
+def _artifact_specs(job_id: str) -> Dict[str, tuple[str, str, str]]:
+    """Strict allowlist mapping filename -> (kind, label, content_type)."""
+    return {
+        f"orchestrator_report_{job_id}.html": (
+            "html",
+            "Full HTML Report",
+            "text/html; charset=utf-8",
+        ),
+        f"orchestrator_report_{job_id}.md": (
+            "markdown",
+            "Combined Report (Markdown)",
+            "text/markdown; charset=utf-8",
+        ),
+        f"orchestrator_report_{job_id}.unified.md": (
+            "unified",
+            "Unified Executive Summary",
+            "text/markdown; charset=utf-8",
+        ),
+        f"orchestrator_report_{job_id}.comparison.json": (
+            "comparison",
+            "Cross-Engine Comparison (JSON)",
+            "application/json; charset=utf-8",
+        ),
+        f"orchestrator_report_{job_id}.octastrike.md": (
+            "octastrike",
+            "OctaStrike Findings (Markdown)",
+            "text/markdown; charset=utf-8",
+        ),
+        f"orchestrator_report_{job_id}.pentagi.md": (
+            "pentagi",
+            "PentAGI Findings (Markdown)",
+            "text/markdown; charset=utf-8",
+        ),
+        "orchestrator_decisions.jsonl": (
+            "decisions",
+            "Decision Log (JSONL)",
+            "application/x-ndjson; charset=utf-8",
+        ),
+        "orchestrator_security.jsonl": (
+            "security",
+            "Security Events Log (JSONL)",
+            "application/x-ndjson; charset=utf-8",
+        ),
+    }
+
+
+def _extract_jsonl_for_run(src_path: str, dst_path: str, run_id: str) -> int:
+    """Copy only JSONL lines matching run_id into the job's isolated artifact folder."""
+    if not src_path or not os.path.exists(src_path):
+        return 0
+    matched: List[str] = []
+    with open(src_path, encoding="utf-8") as fh:
+        for line in fh:
+            raw = line.strip()
+            if not raw:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if rec.get("run_id") == run_id:
+                matched.append(raw)
+    if matched:
+        with open(dst_path, "w", encoding="utf-8") as out:
+            out.write("\n".join(matched) + "\n")
+    return len(matched)
+
+
+def _write_text(path: str, text: str) -> None:
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def _log_engine_outcome(ctx: EngineContext, result: EngineResult) -> None:
+    """Write one summary decision record per engine for multi-engine HTML reports."""
+    DecisionLogger(ctx.run_id, ctx.target, ctx.objective, engine=result.engine).log_decision(
+        step=result.steps,
+        node="engine",
+        tool_selected=None,
+        tool_args=None,
+        llm_rationale=(
+            f"{result.engine} finished: {result.status}"
+            + (f" — {result.error}" if result.error else "")
+        ),
+        result={"success": result.ok, "error": result.error},
+        engine_outcome={
+            "status": result.status,
+            "steps": result.steps,
+            "error": result.error,
+            "metrics": result.extra.get("metrics"),
+        },
+    )
 
 
 def _utc_now() -> str:
@@ -177,6 +290,47 @@ class JobManager:
     def get(self, job_id: str) -> Optional[JobRecord]:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def _job_dir(self, job_id: str) -> Optional[str]:
+        if not _JOB_ID_RE.match(job_id):
+            return None
+        path = os.path.join(self._reports_dir, job_id)
+        if not os.path.isdir(path):
+            return None
+        return path
+
+    def list_artifacts(self, job_id: str) -> Optional[List[ArtifactItem]]:
+        out_dir = self._job_dir(job_id)
+        if not out_dir:
+            return None
+        items: List[ArtifactItem] = []
+        for name, (kind, label, content_type) in _artifact_specs(job_id).items():
+            full_path = os.path.join(out_dir, name)
+            if os.path.isfile(full_path):
+                items.append(
+                    ArtifactItem(
+                        name=name,
+                        kind=kind,
+                        label=label,
+                        content_type=content_type,
+                        size_bytes=os.path.getsize(full_path),
+                    )
+                )
+        return items
+
+    def resolve_artifact(self, job_id: str, filename: str) -> Optional[tuple[str, str]]:
+        """Return (absolute_path, content_type) if filename is allowlisted and exists."""
+        out_dir = self._job_dir(job_id)
+        if not out_dir:
+            return None
+        spec = _artifact_specs(job_id).get(filename)
+        if not spec:
+            return None
+        base_real = os.path.realpath(out_dir)
+        target_real = os.path.realpath(os.path.join(out_dir, filename))
+        if not target_real.startswith(base_real + os.sep) or not os.path.isfile(target_real):
+            return None
+        return target_real, spec[2]
 
     def start(self, req: JobCreateRequest) -> JobRecord:
         target = str(req.target)
@@ -331,6 +485,8 @@ class JobManager:
         return findings, step_count, None
 
     def _run_job(self, job: JobRecord, api_key: str) -> None:
+        security_log_src = os.environ.get("OCTASTRIKE_SECURITY_LOG", "orchestrator_security.jsonl")
+        temp_cwd_files: List[str] = []
         try:
             with job.lock:
                 job.status = "running"
@@ -339,70 +495,201 @@ class JobManager:
             out_dir = os.path.join(self._reports_dir, job.job_id)
             os.makedirs(out_dir, exist_ok=True)
 
+            ctx = EngineContext(
+                run_id=job.job_id,
+                target=job.target,
+                objective=job.objective,
+                max_steps=job.max_steps,
+                require_approval=job.require_approval,
+            )
+
+            results: List[EngineResult] = []
             octastrike_md = ""
             pentagi_md = ""
             step_count = 0
+            multi = job.engine == "both"
 
             # 1) OctaStrike engine
             if job.engine in ("octastrike", "both"):
-                octastrike_md, step_count, cancel_msg = self._run_octastrike(job, api_key)
-                if cancel_msg:
-                    self._finish(job, "cancelled", cancel_msg)
-                    return
-
-                md_path = f"orchestrator_report_{job.job_id}.md"
-                with open(md_path, "w", encoding="utf-8") as fh:
-                    fh.write(octastrike_md)
-
-                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.octastrike.md"), "w", encoding="utf-8") as fh:
-                    fh.write(octastrike_md)
+                try:
+                    octastrike_md, step_count, cancel_msg = self._run_octastrike(job, api_key)
+                    if cancel_msg:
+                        self._finish(job, "cancelled", cancel_msg)
+                        return
+                    _write_text(
+                        os.path.join(out_dir, f"orchestrator_report_{job.job_id}.octastrike.md"),
+                        octastrike_md,
+                    )
+                    res = EngineResult(
+                        engine="octastrike",
+                        status=STATUS_COMPLETED,
+                        findings_md=octastrike_md,
+                        steps=step_count,
+                    )
+                except Exception as exc:  # noqa: BLE001 - continue to other engine on multi-engine run
+                    safe_err = str(exc)
+                    if api_key and api_key in safe_err:
+                        safe_err = safe_err.replace(api_key, "[REDACTED_API_KEY]")
+                    res = EngineResult(engine="octastrike", status=STATUS_FAILED, error=safe_err)
+                    job.emit(
+                        "engine_error",
+                        {"engine": "octastrike", "error": safe_err, "step_count": step_count},
+                    )
+                    if not multi:
+                        raise
+                results.append(res)
+                if multi:
+                    _log_engine_outcome(ctx, res)
 
             # 2) PentAGI engine
             if job.engine in ("pentagi", "both"):
                 if job.cancel_requested:
                     self._finish(job, "cancelled", "Cancelled by user.")
                     return
-
-                _, pentagi_md, _stats = run_pentagi_with_budget(
-                    target=job.target,
-                    objective=job.objective,
-                    preferred_provider=job.provider,
-                    emit=job.emit,
-                    is_cancelled=lambda: job.cancel_requested,
-                )
-                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.pentagi.md"), "w", encoding="utf-8") as fh:
-                    fh.write(pentagi_md)
+                try:
+                    _, pentagi_md, stats = run_pentagi_with_budget(
+                        target=job.target,
+                        objective=job.objective,
+                        preferred_provider=job.provider,
+                        emit=job.emit,
+                        is_cancelled=lambda: job.cancel_requested,
+                    )
+                    if job.cancel_requested:
+                        self._finish(job, "cancelled", "Cancelled by user.")
+                        return
+                    _write_text(
+                        os.path.join(out_dir, f"orchestrator_report_{job.job_id}.pentagi.md"),
+                        pentagi_md,
+                    )
+                    res = EngineResult(
+                        engine="pentagi",
+                        status=STATUS_COMPLETED,
+                        findings_md=pentagi_md,
+                        steps=int(stats.get("toolcalls", 0) or 0) if isinstance(stats, dict) else 0,
+                        extra={"metrics": stats} if isinstance(stats, dict) else {},
+                    )
+                except Exception as exc:  # noqa: BLE001 - continue if other engine succeeded
+                    safe_err = str(exc)
+                    if api_key and api_key in safe_err:
+                        safe_err = safe_err.replace(api_key, "[REDACTED_API_KEY]")
+                    res = EngineResult(engine="pentagi", status=STATUS_FAILED, error=safe_err)
+                    job.emit(
+                        "engine_error",
+                        {"engine": "pentagi", "error": safe_err, "step_count": step_count},
+                    )
+                    if not multi:
+                        raise
+                results.append(res)
+                if multi:
+                    _log_engine_outcome(ctx, res)
 
             if job.cancel_requested:
                 self._finish(job, "cancelled", "Cancelled by user.")
                 return
 
-            # 3) Assemble HTML report
-            if job.engine == "octastrike":
-                report_out = write_report(job.job_id, output_dir=out_dir)
-                html_path = report_out["html"]
-            elif job.engine == "pentagi":
-                html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
-                html_doc = _render_simple_html_report(f"PentAGI Report — {job.job_id}", pentagi_md)
-                with open(html_path, "w", encoding="utf-8") as fh:
-                    fh.write(html_doc)
-            else:
-                combined_md = (
-                    f"# Combined Assessment Report (OctaStrike + PentAGI)\n\n"
-                    f"- **Run ID:** `{job.job_id}`\n"
-                    f"- **Target:** {job.target}\n"
-                    f"- **Objective:** {job.objective}\n\n"
-                    f"---\n\n# Engine 1 — OctaStrike AI (Redacted)\n\n{octastrike_md}\n\n"
-                    f"---\n\n{pentagi_md}\n"
+            succeeded = [r for r in results if r.ok]
+            if not succeeded:
+                combined_err = "; ".join(f"{r.engine}: {r.error}" for r in results if r.error)
+                self._finish(job, "failed", combined_err or "No engine produced findings.")
+                return
+
+            # 3) Write per-job Markdown / unified / comparison artifacts
+            def _stage_cwd(filename: str, content: str) -> None:
+                _write_text(os.path.join(out_dir, filename), content)
+                if not os.path.exists(filename):
+                    _write_text(filename, content)
+                    temp_cwd_files.append(filename)
+
+            if multi:
+                for r in succeeded:
+                    if r.findings_md:
+                        _stage_cwd(report_md_path(job.job_id, r.engine), r.findings_md)
+
+                unified_text: Optional[str] = None
+                comparison_obj: Optional[Dict[str, Any]] = None
+                if api_key:
+                    job.emit(
+                        "status",
+                        {"status": "running", "engine": "combined", "step_count": step_count, "phase": "unify"},
+                    )
+                    unified_text = unified_summary(
+                        ctx,
+                        results,
+                        provider=job.provider,
+                        model=job.model,
+                        api_key=api_key,
+                        base_url=job.llm_base_url,
+                    )
+                    if unified_text:
+                        _stage_cwd(report_md_path(job.job_id, UNIFIED), unified_text)
+
+                    job.emit(
+                        "status",
+                        {"status": "running", "engine": "combined", "step_count": step_count, "phase": "compare"},
+                    )
+                    comparison_obj = compare_findings(
+                        ctx,
+                        results,
+                        provider=job.provider,
+                        model=job.model,
+                        api_key=api_key,
+                        base_url=job.llm_base_url,
+                    )
+                else:
+                    comparison_obj = {
+                        "engines": [r.engine for r in results],
+                        "rows": [],
+                        "narrative": "",
+                        "extracted": [],
+                        "skipped": "no orchestrator LLM key provided for comparison extraction",
+                    }
+
+                _stage_cwd(
+                    comparison_path(job.job_id),
+                    json.dumps(comparison_obj, indent=2, ensure_ascii=False),
                 )
-                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.md"), "w", encoding="utf-8") as fh:
-                    fh.write(combined_md)
+                combined_md = combined_markdown(ctx, results, unified_text, comparison_obj)
+                _stage_cwd(report_md_path(job.job_id), combined_md)
+
+                try:
+                    report_out = write_report(job.job_id, output_dir=out_dir)
+                    html_path = report_out["html"]
+                except Exception:
+                    html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
+                    html_doc = _render_simple_html_report(
+                        f"Combined Report — {job.job_id}", combined_md
+                    )
+                    _write_text(html_path, html_doc)
+            elif job.engine == "octastrike":
+                _stage_cwd(report_md_path(job.job_id), octastrike_md)
+                try:
+                    report_out = write_report(job.job_id, output_dir=out_dir)
+                    html_path = report_out["html"]
+                except Exception:
+                    html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
+                    html_doc = _render_simple_html_report(
+                        f"OctaStrike Report — {job.job_id}", octastrike_md
+                    )
+                    _write_text(html_path, html_doc)
+            else:
+                _stage_cwd(report_md_path(job.job_id), pentagi_md)
                 html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
                 html_doc = _render_simple_html_report(
-                    f"Combined Report — {job.job_id}", combined_md
+                    f"PentAGI Report — {job.job_id}", pentagi_md
                 )
-                with open(html_path, "w", encoding="utf-8") as fh:
-                    fh.write(html_doc)
+                _write_text(html_path, html_doc)
+
+            # 4) Snapshot per-job JSONL logs into runs/<job_id>/
+            _extract_jsonl_for_run(
+                config.DECISION_LOG,
+                os.path.join(out_dir, "orchestrator_decisions.jsonl"),
+                job.job_id,
+            )
+            _extract_jsonl_for_run(
+                security_log_src,
+                os.path.join(out_dir, "orchestrator_security.jsonl"),
+                job.job_id,
+            )
 
             with job.lock:
                 job.step_count = step_count
@@ -424,6 +711,12 @@ class JobManager:
                 message = message.replace(api_key, "[REDACTED_API_KEY]")
             self._finish(job, "failed", message)
         finally:
+            for tmp_path in temp_cwd_files:
+                try:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+                except OSError:
+                    pass
             api_key = ""
 
     def _finish(self, job: JobRecord, status: JobStatusLiteral, error: Optional[str]) -> None:

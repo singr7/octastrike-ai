@@ -71,7 +71,15 @@ def frame_findings(guard: InjectionGuard, usable: List[EngineResult],
     return blocks, all_flags
 
 
-def unified_summary(ctx: EngineContext, results: List[EngineResult]) -> Optional[str]:
+def unified_summary(
+    ctx: EngineContext,
+    results: List[EngineResult],
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> Optional[str]:
     """Return the unified summary Markdown, or None if it could not be produced."""
     usable = usable_results(results)
     if not usable:
@@ -93,7 +101,12 @@ def unified_summary(ctx: EngineContext, results: List[EngineResult]) -> Optional
     ]
     try:
         from .engines.octastrike import _text  # flattens LangChain content blocks
-        reply = config.get_llm().invoke(prompt)
+        reply = config.get_llm(
+            provider=provider,
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+        ).invoke(prompt)
         text = _text(reply.content).strip()
     except Exception as exc:  # noqa: BLE001 - best-effort
         log.warning("unified summary failed: %s", exc)

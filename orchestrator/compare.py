@@ -261,7 +261,15 @@ def _parse_json(text: str) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) and isinstance(data.get("findings"), list) else None
 
 
-def compare_findings(ctx: EngineContext, results: List[EngineResult]) -> Dict[str, Any]:
+def compare_findings(
+    ctx: EngineContext,
+    results: List[EngineResult],
+    *,
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    api_key: Optional[str] = None,
+    base_url: Optional[str] = None,
+) -> Dict[str, Any]:
     """Run the comparison. Always returns a dict; ``skipped`` says why when there
     is no table (fewer than two engines with findings, or the LLM step failed)."""
     engines = [r.engine for r in results]
@@ -283,7 +291,13 @@ def compare_findings(ctx: EngineContext, results: List[EngineResult]) -> Dict[st
     ]
     try:
         from .engines.octastrike import _text
-        data = _parse_json(_text(config.get_llm().invoke(prompt).content))
+        llm = config.get_llm(
+            provider=provider,
+            model=model,
+            api_key=api_key,
+            base_url=base_url,
+        )
+        data = _parse_json(_text(llm.invoke(prompt).content))
         if data is None:
             raise ValueError("the model did not return the requested JSON")
     except Exception as exc:  # noqa: BLE001 - best-effort

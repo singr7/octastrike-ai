@@ -32,7 +32,7 @@ class PentAGIBudget:
     @classmethod
     def from_env(cls) -> "PentAGIBudget":
         return cls(
-            max_cost=float(os.environ.get("PENTAGI_MAX_COST", "3.0")),
+            max_cost=float(os.environ.get("PENTAGI_MAX_COST", "5.0")),
             max_tokens=int(os.environ.get("PENTAGI_MAX_TOKENS", "1500000")),
             wall_clock_seconds=int(os.environ.get("PENTAGI_WALL_CLOCK", "1800")),
             max_tasks=int(os.environ.get("PENTAGI_MAX_TASKS", "3")),

@@ -71,3 +71,16 @@ class JobStatusResponse(BaseModel):
 
 class ApproveRequest(BaseModel):
     approved: bool = Field(..., description="True to continue tool execution, False to abort.")
+
+
+class ArtifactItem(BaseModel):
+    name: str
+    kind: str
+    label: str
+    content_type: str
+    size_bytes: int
+
+
+class ArtifactListResponse(BaseModel):
+    job_id: str
+    artifacts: list[ArtifactItem]

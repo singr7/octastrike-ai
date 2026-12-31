@@ -169,7 +169,7 @@ PENTAGI_CHEAP_ROLES: tuple = tuple(
 
 # Budget supervisor: our caps, which PentAGI itself lacks. Defaults are the "demo"
 # preset (one recon flow on Juice Shop cost ~$2.2 / 19 min in S0). 0 disables a cap.
-PENTAGI_MAX_COST: float = _env_float("PENTAGI_MAX_COST", 3.0)            # USD
+PENTAGI_MAX_COST: float = _env_float("PENTAGI_MAX_COST", 5.0)            # USD
 PENTAGI_MAX_TOKENS: float = _env_float("PENTAGI_MAX_TOKENS", 1_500_000)  # in + out
 PENTAGI_WALL_CLOCK: float = _env_float("PENTAGI_WALL_CLOCK", 1800)       # seconds
 PENTAGI_MAX_TASKS: float = _env_float("PENTAGI_MAX_TASKS", 3)

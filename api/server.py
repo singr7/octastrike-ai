@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from .auth import verify_service_token
 from .models import (
     ApproveRequest,
+    ArtifactListResponse,
     JobCreateRequest,
     JobCreateResponse,
     JobStatusResponse,
@@ -142,16 +143,53 @@ def cancel_job(job_id: str) -> dict:
 )
 def get_job_report(job_id: str) -> FileResponse:
     record = jobs.get(job_id)
+    if record and record.to_response().report_ready and record.report_path:
+        return FileResponse(
+            record.report_path,
+            media_type="text/html; charset=utf-8",
+            filename=f"octastrike_report_{job_id}.html",
+        )
+    resolved = jobs.resolve_artifact(job_id, f"orchestrator_report_{job_id}.html")
+    if resolved:
+        path, media_type = resolved
+        return FileResponse(
+            path,
+            media_type=media_type,
+            filename=f"orchestrator_report_{job_id}.html",
+        )
     if not record:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
-    resp = record.to_response()
-    if not resp.report_ready or not record.report_path:
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="HTML report is not ready yet.",
+    )
+
+
+@app.get(
+    "/api/v1/jobs/{job_id}/artifacts",
+    response_model=ArtifactListResponse,
+    dependencies=[Depends(verify_service_token)],
+)
+def list_job_artifacts(job_id: str) -> ArtifactListResponse:
+    artifacts = jobs.list_artifacts(job_id)
+    if artifacts is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="HTML report is not ready yet.",
+            detail="Job artifacts not found.",
         )
-    return FileResponse(
-        record.report_path,
-        media_type="text/html; charset=utf-8",
-        filename=f"octastrike_report_{job_id}.html",
-    )
+    return ArtifactListResponse(job_id=job_id, artifacts=artifacts)
+
+
+@app.get(
+    "/api/v1/jobs/{job_id}/artifacts/{filename}",
+    dependencies=[Depends(verify_service_token)],
+)
+def get_job_artifact(job_id: str, filename: str) -> FileResponse:
+    resolved = jobs.resolve_artifact(job_id, filename)
+    if not resolved:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Artifact not found or not allowed.",
+        )
+    path, media_type = resolved
+    return FileResponse(path, media_type=media_type, filename=filename)

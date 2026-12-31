@@ -24,6 +24,7 @@ from langchain_core.messages import (
 )
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
+from pydantic import ValidationError
 
 from .. import config
 from ..guard import HARDENING_PROMPT, InjectionGuard, sanitize_args
@@ -110,7 +111,14 @@ def build_graph(logger: DecisionLogger, guard: InjectionGuard,
             if tool is None:
                 result: Any = {"success": False, "error": f"unknown tool {name}"}
             else:
-                result = tool.invoke(args)  # already redacted inside the wrapper
+                try:
+                    result = tool.invoke(args)  # already redacted inside the wrapper
+                except (ValidationError, TypeError, ValueError) as exc:
+                    result = {
+                        "success": False,
+                        "error": f"Invalid arguments for tool '{name}': {exc}",
+                        "received_args": args,
+                    }
 
             # Layers 2-4: scan, frame as untrusted, truncate, log.
             framed, flags = guard.guard_output(result)
