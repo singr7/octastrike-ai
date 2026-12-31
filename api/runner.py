@@ -1,11 +1,13 @@
-"""In-memory job runner wrapping the OctaStrike LangGraph orchestrator.
+"""In-memory job runner wrapping the OctaStrike LangGraph orchestrator
+and (optionally) PentAGI via its GraphQL API.
 
 Security properties:
-- The user's BYOK `api_key` is kept ONLY in a local variable on the worker
-  thread for the lifetime of that run — never stored on the JobRecord, never
-  written to disk, never placed in os.environ, and never logged.
-- Tool results emitted to SSE clients are already redacted by the server and
-  orchestrator layers.
+- The user's BYOK `api_key` (or Server A `relayToken`) is kept ONLY in a local
+  variable on the worker thread for the lifetime of that run — never stored on
+  JobRecord, never written to disk, never placed in os.environ, and never logged.
+- Tool results emitted to SSE clients are already redacted by OctaStrike.
+- PentAGI runs under a strict budget supervisor (cost, tokens, wall-clock,
+  tasks, tool calls) and uses its own configured provider key.
 """
 
 from __future__ import annotations
@@ -28,7 +30,8 @@ from orchestrator.guard import InjectionGuard
 from orchestrator.logging import DecisionLogger
 from orchestrator.reporting import write_report
 
-from .models import JobCreateRequest, JobStatusLiteral, JobStatusResponse
+from .models import EngineLiteral, JobCreateRequest, JobStatusLiteral, JobStatusResponse
+from .pentagi_client import run_pentagi_with_budget
 
 
 def _utc_now() -> str:
@@ -57,6 +60,38 @@ def _validate_llm_base_url(llm_base_url: Optional[str]) -> Optional[str]:
     return cleaned
 
 
+def _render_simple_html_report(title: str, markdown_body: str) -> str:
+    import html as _html
+
+    try:
+        import markdown as _md
+
+        body_html = _md.markdown(markdown_body, extensions=["fenced_code", "tables"])
+    except Exception:
+        body_html = f"<pre>{_html.escape(markdown_body)}</pre>"
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>{_html.escape(title)}</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.6; max-width: 960px; margin: 2rem auto; padding: 0 1.25rem; color: #1f2937; }}
+  h1, h2, h3 {{ color: #111827; }}
+  pre {{ background: #f3f4f6; padding: 0.9rem; border-radius: 8px; overflow-x: auto; }}
+  code {{ background: #f3f4f6; padding: 0.1rem 0.3rem; border-radius: 4px; font-size: 0.92em; }}
+  table {{ border-collapse: collapse; width: 100%; margin: 1rem 0; }}
+  th, td {{ border: 1px solid #d1d5db; padding: 0.5rem 0.7rem; text-align: left; }}
+  th {{ background: #f9fafb; }}
+  hr {{ border: none; border-top: 1px solid #e5e7eb; margin: 2rem 0; }}
+</style>
+</head>
+<body>
+{body_html}
+</body>
+</html>"""
+
+
 @dataclass
 class JobRecord:
     job_id: str
@@ -66,6 +101,7 @@ class JobRecord:
     model: Optional[str]
     max_steps: int
     require_approval: bool
+    engine: EngineLiteral = "octastrike"
     llm_base_url: Optional[str] = None
     status: JobStatusLiteral = "queued"
     step_count: int = 0
@@ -85,6 +121,7 @@ class JobRecord:
             return JobStatusResponse(
                 job_id=self.job_id,
                 status=self.status,
+                engine=self.engine,
                 target=self.target,
                 objective=self.objective,
                 provider=self.provider,
@@ -148,9 +185,10 @@ class JobManager:
             str(req.llm_base_url) if req.llm_base_url else None
         )
 
-        # Extract the raw secret strictly into a local variable passed to the
-        # worker thread; it is NOT attached to JobRecord.
-        ephemeral_api_key = req.api_key.get_secret_value()
+        if req.engine in ("octastrike", "both") and not req.api_key:
+            raise ValueError("api_key (or relay token) is required for octastrike/both engines.")
+
+        ephemeral_api_key = req.api_key.get_secret_value() if req.api_key else ""
         job_id = uuid.uuid4().hex[:12]
 
         record = JobRecord(
@@ -161,12 +199,13 @@ class JobManager:
             model=req.model,
             max_steps=req.max_steps,
             require_approval=req.require_approval,
+            engine=req.engine,
             llm_base_url=llm_base_url,
         )
         with self._lock:
             self._jobs[job_id] = record
 
-        record.emit("status", {"status": "queued", "step_count": 0})
+        record.emit("status", {"status": "queued", "engine": req.engine, "step_count": 0})
 
         thread = threading.Thread(
             target=self._run_job,
@@ -198,132 +237,193 @@ class JobManager:
             job.approval_event.set()
         return True
 
+    def _run_octastrike(self, job: JobRecord, api_key: str) -> tuple[str, int, Optional[str]]:
+        logger = DecisionLogger(job.job_id, job.target, job.objective)
+        guard = InjectionGuard(job.job_id)
+        graph = build_graph(
+            logger,
+            guard,
+            require_approval=job.require_approval,
+            provider=job.provider,
+            model=job.model,
+            api_key=api_key,
+            base_url=job.llm_base_url,
+        )
+
+        cfg = {"configurable": {"thread_id": job.job_id}}
+        pending: Any = initial_state(job.target, job.objective, job.max_steps)
+        seen = 0
+
+        while True:
+            if job.cancel_requested:
+                return "", job.step_count, "Cancelled by user."
+
+            for state in graph.stream(pending, cfg, stream_mode="values"):
+                messages = state.get("messages", [])
+                step_count = int(state.get("step_count") or 0)
+                with job.lock:
+                    job.step_count = step_count
+
+                for msg in messages[seen:]:
+                    if isinstance(msg, AIMessage):
+                        rationale = _text(msg.content).strip()
+                        tool_calls = [
+                            {"name": tc.get("name"), "args": tc.get("args", {})}
+                            for tc in (msg.tool_calls or [])
+                        ]
+                        job.emit(
+                            "plan",
+                            {
+                                "engine": "octastrike",
+                                "step_count": step_count,
+                                "rationale": rationale,
+                                "tool_calls": tool_calls,
+                            },
+                        )
+                    elif isinstance(msg, ToolMessage):
+                        preview = _text(msg.content).strip()
+                        job.emit(
+                            "tool_result",
+                            {
+                                "engine": "octastrike",
+                                "step_count": step_count,
+                                "tool": getattr(msg, "name", None),
+                                "preview": preview[:1500],
+                            },
+                        )
+                seen = len(messages)
+
+                if job.cancel_requested:
+                    return "", job.step_count, "Cancelled by user."
+
+            snap = graph.get_state(cfg)
+            if not snap.next:
+                break
+
+            if job.require_approval and "act" in snap.next:
+                with job.lock:
+                    job.approval_event.clear()
+                    job.approval_decision = None
+                    job.status = "awaiting_approval"
+                job.emit(
+                    "approval_required",
+                    {
+                        "engine": "octastrike",
+                        "status": "awaiting_approval",
+                        "step_count": job.step_count,
+                    },
+                )
+                job.approval_event.wait()
+                if job.cancel_requested or job.approval_decision is not True:
+                    return "", job.step_count, "Aborted at approval step."
+                with job.lock:
+                    job.status = "running"
+                job.emit(
+                    "status",
+                    {"engine": "octastrike", "status": "running", "step_count": job.step_count},
+                )
+
+            pending = None
+
+        final_values = graph.get_state(cfg).values
+        findings = final_values.get("findings") or "(no report produced)"
+        step_count = int(final_values.get("step_count") or job.step_count)
+        return findings, step_count, None
+
     def _run_job(self, job: JobRecord, api_key: str) -> None:
         try:
             with job.lock:
                 job.status = "running"
-            job.emit("status", {"status": "running", "step_count": 0})
+            job.emit("status", {"status": "running", "engine": job.engine, "step_count": 0})
 
-            logger = DecisionLogger(job.job_id, job.target, job.objective)
-            guard = InjectionGuard(job.job_id)
-            graph = build_graph(
-                logger,
-                guard,
-                require_approval=job.require_approval,
-                provider=job.provider,
-                model=job.model,
-                api_key=api_key,
-                base_url=job.llm_base_url,
-            )
+            out_dir = os.path.join(self._reports_dir, job.job_id)
+            os.makedirs(out_dir, exist_ok=True)
 
-            cfg = {"configurable": {"thread_id": job.job_id}}
-            pending: Any = initial_state(job.target, job.objective, job.max_steps)
-            seen = 0
+            octastrike_md = ""
+            pentagi_md = ""
+            step_count = 0
 
-            while True:
+            # 1) OctaStrike engine
+            if job.engine in ("octastrike", "both"):
+                octastrike_md, step_count, cancel_msg = self._run_octastrike(job, api_key)
+                if cancel_msg:
+                    self._finish(job, "cancelled", cancel_msg)
+                    return
+
+                md_path = f"orchestrator_report_{job.job_id}.md"
+                with open(md_path, "w", encoding="utf-8") as fh:
+                    fh.write(octastrike_md)
+
+                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.octastrike.md"), "w", encoding="utf-8") as fh:
+                    fh.write(octastrike_md)
+
+            # 2) PentAGI engine
+            if job.engine in ("pentagi", "both"):
                 if job.cancel_requested:
                     self._finish(job, "cancelled", "Cancelled by user.")
                     return
 
-                for state in graph.stream(pending, cfg, stream_mode="values"):
-                    messages = state.get("messages", [])
-                    step_count = int(state.get("step_count") or 0)
-                    with job.lock:
-                        job.step_count = step_count
+                _, pentagi_md, _stats = run_pentagi_with_budget(
+                    target=job.target,
+                    objective=job.objective,
+                    preferred_provider=job.provider,
+                    emit=job.emit,
+                    is_cancelled=lambda: job.cancel_requested,
+                )
+                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.pentagi.md"), "w", encoding="utf-8") as fh:
+                    fh.write(pentagi_md)
 
-                    for msg in messages[seen:]:
-                        if isinstance(msg, AIMessage):
-                            rationale = _text(msg.content).strip()
-                            tool_calls = [
-                                {"name": tc.get("name"), "args": tc.get("args", {})}
-                                for tc in (msg.tool_calls or [])
-                            ]
-                            job.emit(
-                                "plan",
-                                {
-                                    "step_count": step_count,
-                                    "rationale": rationale,
-                                    "tool_calls": tool_calls,
-                                },
-                            )
-                        elif isinstance(msg, ToolMessage):
-                            preview = _text(msg.content).strip()
-                            job.emit(
-                                "tool_result",
-                                {
-                                    "step_count": step_count,
-                                    "tool": getattr(msg, "name", None),
-                                    "preview": preview[:1500],
-                                },
-                            )
-                    seen = len(messages)
+            if job.cancel_requested:
+                self._finish(job, "cancelled", "Cancelled by user.")
+                return
 
-                    if job.cancel_requested:
-                        self._finish(job, "cancelled", "Cancelled by user.")
-                        return
-
-                snap = graph.get_state(cfg)
-                if not snap.next:
-                    break
-
-                if job.require_approval and "act" in snap.next:
-                    with job.lock:
-                        job.approval_event.clear()
-                        job.approval_decision = None
-                        job.status = "awaiting_approval"
-                    job.emit(
-                        "approval_required",
-                        {
-                            "status": "awaiting_approval",
-                            "step_count": job.step_count,
-                        },
-                    )
-                    job.approval_event.wait()
-                    if job.cancel_requested or job.approval_decision is not True:
-                        self._finish(job, "cancelled", "Aborted at approval step.")
-                        return
-                    with job.lock:
-                        job.status = "running"
-                    job.emit(
-                        "status",
-                        {"status": "running", "step_count": job.step_count},
-                    )
-
-                pending = None
-
-            final_values = graph.get_state(cfg).values
-            findings = final_values.get("findings") or "(no report produced)"
-            step_count = int(final_values.get("step_count") or job.step_count)
-
-            # Persist markdown so reporting.write_report() can assemble the HTML.
-            md_path = f"orchestrator_report_{job.job_id}.md"
-            with open(md_path, "w", encoding="utf-8") as fh:
-                fh.write(findings)
-
-            out_dir = os.path.join(self._reports_dir, job.job_id)
-            report_out = write_report(job.job_id, output_dir=out_dir)
+            # 3) Assemble HTML report
+            if job.engine == "octastrike":
+                report_out = write_report(job.job_id, output_dir=out_dir)
+                html_path = report_out["html"]
+            elif job.engine == "pentagi":
+                html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
+                html_doc = _render_simple_html_report(f"PentAGI Report — {job.job_id}", pentagi_md)
+                with open(html_path, "w", encoding="utf-8") as fh:
+                    fh.write(html_doc)
+            else:
+                combined_md = (
+                    f"# Combined Assessment Report (OctaStrike + PentAGI)\n\n"
+                    f"- **Run ID:** `{job.job_id}`\n"
+                    f"- **Target:** {job.target}\n"
+                    f"- **Objective:** {job.objective}\n\n"
+                    f"---\n\n# Engine 1 — OctaStrike AI (Redacted)\n\n{octastrike_md}\n\n"
+                    f"---\n\n{pentagi_md}\n"
+                )
+                with open(os.path.join(out_dir, f"orchestrator_report_{job.job_id}.md"), "w", encoding="utf-8") as fh:
+                    fh.write(combined_md)
+                html_path = os.path.join(out_dir, f"orchestrator_report_{job.job_id}.html")
+                html_doc = _render_simple_html_report(
+                    f"Combined Report — {job.job_id}", combined_md
+                )
+                with open(html_path, "w", encoding="utf-8") as fh:
+                    fh.write(html_doc)
 
             with job.lock:
                 job.step_count = step_count
-                job.report_path = report_out["html"]
+                job.report_path = html_path
                 job.status = "completed"
 
             job.emit(
                 "completed",
                 {
                     "status": "completed",
+                    "engine": job.engine,
                     "step_count": step_count,
                     "report_ready": True,
                 },
             )
         except Exception as exc:  # noqa: BLE001 - surface safe error message
             message = str(exc)
-            # Never leak the user's API key even if an SDK includes it in an exception string.
             if api_key and api_key in message:
                 message = message.replace(api_key, "[REDACTED_API_KEY]")
             self._finish(job, "failed", message)
         finally:
-            # Drop local reference promptly.
             api_key = ""
 
     def _finish(self, job: JobRecord, status: JobStatusLiteral, error: Optional[str]) -> None:

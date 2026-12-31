@@ -22,6 +22,7 @@ from .models import (
     JobCreateResponse,
     JobStatusResponse,
 )
+from .pentagi_client import PentAGIClient
 from .runner import JobManager, format_sse
 
 app = FastAPI(
@@ -49,7 +50,16 @@ def create_job(req: JobCreateRequest) -> JobCreateResponse:
         record = jobs.start(req)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return JobCreateResponse(job_id=record.job_id, status=record.status)
+    return JobCreateResponse(job_id=record.job_id, status=record.status, engine=record.engine)
+
+
+@app.get(
+    "/api/v1/pentagi/check",
+    dependencies=[Depends(verify_service_token)],
+)
+def pentagi_preflight() -> dict:
+    """Zero-cost preflight check against PentAGI GraphQL API."""
+    return PentAGIClient().preflight()
 
 
 @app.get(

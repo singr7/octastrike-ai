@@ -16,6 +16,8 @@ JobStatusLiteral = Literal[
     "cancelled",
 ]
 
+EngineLiteral = Literal["octastrike", "pentagi", "both"]
+
 
 class JobCreateRequest(BaseModel):
     target: HttpUrl = Field(..., description="Target URL to assess (must be in OCTASTRIKE_SCOPE).")
@@ -24,14 +26,18 @@ class JobCreateRequest(BaseModel):
         min_length=3,
         max_length=2000,
     )
+    engine: EngineLiteral = Field(
+        default="octastrike",
+        description="Execution engine: octastrike, pentagi, or both.",
+    )
     max_steps: int = Field(default=12, ge=1, le=50)
     require_approval: bool = Field(default=False)
     provider: Literal["anthropic", "openai"] = Field(default="anthropic")
     model: Optional[str] = Field(default=None, max_length=120)
     # SecretStr prevents accidental exposure in logs, repr(), or tracebacks.
-    api_key: SecretStr = Field(
-        ...,
-        min_length=8,
+    # Optional when engine == "pentagi" (PentAGI uses its own configured provider key).
+    api_key: Optional[SecretStr] = Field(
+        default=None,
         description="Ephemeral BYOK LLM API key or short-lived relay token (never persisted).",
     )
     llm_base_url: Optional[HttpUrl] = Field(
@@ -43,11 +49,13 @@ class JobCreateRequest(BaseModel):
 class JobCreateResponse(BaseModel):
     job_id: str
     status: JobStatusLiteral
+    engine: EngineLiteral = "octastrike"
 
 
 class JobStatusResponse(BaseModel):
     job_id: str
     status: JobStatusLiteral
+    engine: EngineLiteral = "octastrike"
     target: str
     objective: str
     provider: str
